@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-05 15:03 CET - Docs / Publish after each commit
+
+- Recorded the standing instruction to push every successful commit to GitHub
+  unless asked not to or blocked by connectivity or access.
+
 ## 2026-12-05 14:08 CET - v2.52
 
 - Updated the bundled SQLite driver to v1.64.0 (SQLite 3.54.1), paired with

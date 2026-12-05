@@ -127,7 +127,9 @@ Historical context docs (read-only unless explicitly requested):
   unless user asks otherwise).
 - Use concise multiline commit messages that describe the full change set:
   summary line first, then short detail lines when useful.
-- Push after commit when user requests it and remote is reachable.
+- Push to the configured GitHub remote after every successful commit unless the
+  user explicitly says not to push or GitHub cannot be reached. Report push
+  failures and retain the local commit; do not silently leave it unpublished.
 
 ## Command Execution Discipline
 
