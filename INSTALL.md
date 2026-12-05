@@ -4,73 +4,64 @@
 
 - Debian/Ubuntu server
 - `sudo` access
-- Git, Bash, curl, CA certificates, `sqlite3`, and standard coreutils/util-linux tools
-- Go 1.26.8 is the module minimum; for deployment use a current security-patched Go release
+- Linux x86-64 or ARM64, Bash, curl, CA certificates, `sqlite3`, and standard
+  coreutils/util-linux tools. Git and Go are only needed for a source build.
 - Existing TLS cert/key files (Let’s Encrypt) if running HTTPS directly
 
 ### 1.1 Create dedicated service user
 
 ```bash
 sudo apt update
-sudo apt install git curl ca-certificates sqlite3
+sudo apt install curl ca-certificates sqlite3
 sudo useradd -m -s /bin/bash discover
 sudo su - discover
 ```
 
-### 1.2 Install Go (manual) and add PATH for this user
-
-For downloads and official install instructions:
-- https://go.dev/dl/
-- https://go.dev/doc/install
-
-Example (amd64 Linux, Go 1.27.4):
+### 1.2 Create application directory
 
 ```bash
-curl -fLO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
-sha256sum go1.27.4.linux-amd64.tar.gz
-# Compare with the SHA256 published on go.dev/dl before extracting.
-mkdir -p "$HOME/sdk"
-mkdir "$HOME/sdk/go1.27.4"
-tar -C "$HOME/sdk/go1.27.4" --strip-components=1 -xzf go1.27.4.linux-amd64.tar.gz
-
-echo 'export PATH="$HOME/sdk/go1.27.4/bin:$HOME/go/bin:$PATH"' >> ~/.profile
-source ~/.profile
-
-go version
+mkdir -p ~/apps/discover
+cd ~/apps/discover
 ```
 
-Use the matching architecture archive on ARM64 or other systems. Keep the Go
-toolchain separate from `$HOME/go`, which is normally GOPATH/module storage.
-Do not extract over an older Go installation. Re-enter `sudo su - discover` after
-updating `.profile`. Existing Go installs can use automatic toolchain selection
-from `go.mod`; `GOTOOLCHAIN=local` requires a sufficiently recent installed Go.
+## 2. Install a tagged release
 
-Build helpers select the newest installed stable Go in `$HOME/sdk`, ignoring
-prereleases, without downloading a compiler or modifying profiles. If no shared
-SDK is installed, older server PATH/fallback installations remain supported.
-Confirm the helper's reported compiler and deployed artifact metadata as `discover`:
-updating the laptop compiler does not update the server compiler. Review supported
-patches periodically using `MAINTENANCE.md`; its Node/npm/Chromium tooling is for
-development only and is not required on this server.
-
-### 1.3 Create project directory
+For a **new install**, choose a tag from [GitHub Releases](https://github.com/luxzg/discover/releases).
+Use the same tag in the installer URL and argument. Download and review the
+script before running it, rather than piping a moving branch into Bash.
+Keep running commands as user `discover` in the application directory:
 
 ```bash
-mkdir -p ~/apps
-cd ~/apps
+curl -fsSLo install.sh https://raw.githubusercontent.com/luxzg/discover/v2.53/install.sh
+less install.sh
+bash install.sh v2.53
+./discover --version
 ```
 
-## 2. Clone and Build
+The installer selects Linux x86-64 or ARM64, verifies the asset against the
+tag's `SHA256SUMS`, and installs only the binary. Git, Go, Node, and npm are
+not needed. Checksums are hosted by the same publisher, not an independent
+signature. For an existing installation use section 7 instead: the first-install
+command deliberately refuses to overwrite a binary.
 
-Keep running commands as user `discover`:
+### Source build fallback
+
+If you prefer building from source, install Git and a current patched Go
+release using [go.dev](https://go.dev/dl/) (verify the published checksum
+before extracting). Go 1.26.8 remains the module minimum. A service-user
+SDK under `$HOME/sdk/goVERSION` is supported without system or profile changes.
+Use a fresh directory as `discover`, not the live installation path:
 
 ```bash
-git clone https://github.com/luxzg/discover.git
-cd discover
+git clone https://github.com/luxzg/discover.git discover-source
+cd discover-source
 git status
 ./scripts/build.sh
 ./discover --version
 ```
+
+For a source-based first install into the normal systemd path, copy the resulting
+binary into your empty application directory before creating the config.
 
 ## 3. Create Config
 
@@ -259,9 +250,12 @@ or automatic retry is enabled.
 
 ## 7. Update Existing Installation
 
-Preferred update method uses helper scripts.
+The preferred path deploys a specific GitHub Release without a server Go SDK
+or Git checkout. It downloads and checks the candidate while the live
+service runs, then takes a SQLite/config/binary backup and atomically
+replaces the binary. There is no automatic database restore.
 
-### 7.1 Remote update script (build-only, run on server)
+### 7.1 Source build fallback (build-only, run on server)
 
 Run as `discover` user on the remote server:
 
@@ -285,32 +279,32 @@ cd ~/dev/discover
 git status --short
 git pull --ff-only
 # Review scripts/deploy.sh before granting it remote sudo privileges.
-./scripts/run_remote_update.sh
+./scripts/run_remote_update.sh --release v2.53
 ```
 
 Or provide values non-interactively:
 
 ```bash
-./scripts/run_remote_update.sh -ip 10.10.10.10 -user myusername
+./scripts/run_remote_update.sh --release v2.53 -ip 10.10.10.10 -user myusername
 ```
 
 If arguments are not provided, the script prompts for remote host/IP and SSH
 user. SSH asks for its authentication and sudo prompts through the allocated TTY.
-Update the local checkout first: the remote pull cannot update the local copy
-of privileged orchestration. Resolve any local changes before pulling; do not
-discard them automatically.
+Update the administrator's local checkout first. Resolve any local changes
+before pulling; do not discard them automatically.
 It sends the local, reviewed privileged orchestration over SSH (rather than
-executing service-user-writable scripts as root), pulls the remote checkout as
-`discover`, then:
+executing service-user-writable scripts as root), then:
 
-1. Builds a candidate as `discover` while the current service remains running.
-2. Validates config and TLS access as `discover`.
+1. Downloads and verifies the tagged candidate as `discover` while the current
+   service remains running.
+2. Checks the candidate checksum again in the protected snapshot and validates
+   config and TLS access as `discover`.
 3. Retains the previous binary and config in an access-restricted backup directory.
 4. Stops the service and creates a SQLite `.backup` snapshot, including committed WAL data, then checks snapshot integrity.
 5. Atomically replaces the binary and starts the service.
 6. Checks active service status and prints version/recent logs.
 
-Build/config failures leave the running binary alone. Failures after stopping
+Download, checksum and config failures leave the running binary alone. Failures after stopping
 attempt to restart the prior service; failures after swapping attempt to restore
 the previous binary first. **No database is ever restored automatically.** Backups
 and failed snapshots are retained under `/var/backups/discover/`; copy important backups off-host.
@@ -328,19 +322,11 @@ the updater never removes arbitrary user links or restores a database for you.
 An active process check is not a full application health test: verify login/feed
 and the new version after deployment.
 
-Compiler/dependency updates require this rebuild and restart too. To inspect the
-installed binary's toolchain and module metadata on the server (from its checkout):
-
-```bash
-go version -m ./discover
-./discover --version
-```
-
-The local wrapper builds on the remote server, not on the laptop. If its compiler
-needs a security update, install the patched SDK under the server's service-user
-`$HOME/sdk` as in section 1.2 before running the wrapper. Verify the compiler in
-the deployed binary with the command above: the app version can stay the same
-across a compiler-only rebuild.
+Use the tag you intend to run. The server downloads the same architecture-specific
+asset published by the build machine, so it cannot silently pick a different
+Go compiler. After the wrapper finishes, verify the tag and commit in the startup
+log and sign in to the feed and Admin. Omitting `--release` retains the source
+build fallback and requires the original server checkout, Git and Go.
 
 Permission model:
 - remote SSH user needs sudo permission to run the deployment orchestration, including `runuser`, service control and backup operations
@@ -357,10 +343,15 @@ git clone https://github.com/luxzg/discover.git ~/discover-deployer
 cd ~/discover-deployer
 git log -1
 # Review scripts/deploy.sh before granting it root privileges.
-sudo bash ./scripts/deploy.sh
+sudo bash ./scripts/deploy.sh --release v2.53
 ```
 
 If you changed config keys in a new release, review and update `config.json` before starting the service.
+
+Keep the old checkout and Go SDK until a release update and normal use are
+confirmed. Then inventory what is safe to remove separately. Keep the binary,
+config, SQLite file and any WAL/SHM sidecars, TLS files, systemd unit and recovery
+snapshots; never delete the live application directory to remove Git.
 
 ### 7.4 Upgrade Checks And Recovery
 
@@ -368,7 +359,7 @@ v2.52 bundles a new SQLite engine. Use the normal backed-up update; no
 separate SQLite CLI upgrade or application schema/config change is required.
 Confirm the service, signed-in feed, and Admin afterward. Node/npm are not
 needed on the server. Installing a Go SDK alone does not update the service;
-the update helper builds the binary with the server's selected compiler.
+only the source-build fallback uses the server's selected compiler.
 
 For v2.51 use the normal backed-up update. At first startup Discover reindexes
 the last 45 days of candidate headlines before serving HTTP, in small resumable

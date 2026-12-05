@@ -69,6 +69,35 @@ The installed `sqlite3` CLI is a separate backup/debug tool, not the app engine.
 
 ## Repeatable Commands
 
+### GitHub Release Artifacts
+
+Use the shared Go/Node SDKs on a Linux amd64 or arm64 build machine. The release
+helper additionally needs `readelf` (binutils), the configured GitHub SSH
+remote, and an authenticated `gh` with release permission. From a clean,
+committed version after normal validation, run each step separately:
+
+```bash
+./scripts/release.sh --build
+./scripts/release.sh --publish
+./scripts/release.sh --check-public
+```
+
+`--build` cross-builds static Linux amd64 and arm64 binaries with cgo disabled.
+It checks commit, OS, architecture, linking and SHA-256, then smoke-tests
+and browser-tests the exact **native** artifact. It keeps both assets and
+`SHA256SUMS` under ignored `dist/<tag>/` and refuses to replace an existing
+directory. The other architecture is cross-built, not executed.
+`--publish` refuses to publish a different commit than GitHub `main`, creates
+the version tag and uses GitHub CLI to publish the tested assets. It does not
+retag or overwrite a published version. If publishing fails after the tag
+was created, inspect the existing release/draft before retrying; do not
+force-push the tag or change assets in place. `--check-public` downloads the
+tagged installer and all public assets into a disposable directory, compares
+them with the release build, and exercises both native first install and
+staged update.
+
+### Development Validation
+
 The November audit uses `bash scripts/audit-check.sh`: it selects the already
 operator-installed newest stable `$HOME/sdk/go*` when present, otherwise respects PATH.
 No tool installation, shell/profile edits or deployment occur. Initial builds may

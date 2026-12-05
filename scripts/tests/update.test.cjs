@@ -51,18 +51,19 @@ test('wrapper sends trusted local orchestration, not a root command for a servic
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const log = join(dir, 'args');
   writeFileSync(join(dir, 'ssh'), '#!/bin/bash\nprintf "%s\\n" "$@" > "$TEST_LOG"\n', { mode: 0o755 });
-  const r = spawnSync('bash', ['scripts/run_remote_update.sh', '-ip', 'example.test', '-user', 'operator'], {
+  const r = spawnSync('bash', ['scripts/run_remote_update.sh', '-ip', 'example.test', '-user', 'operator','--release','v2.53'], {
     cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, TEST_LOG: log }
   });
   assert.equal(r.status, 0, r.stderr);
   const args = readFileSync(log, 'utf8');
   assert.match(args, /operator@example.test/);
   assert.match(args, /sudo bash -c/);
+  assert.match(args, /discover-deploy --release v2\.53/);
   assert.ok(args.indexOf('pull --ff-only') < args.indexOf('systemctl stop'));
   assert.doesNotMatch(args, /exec bash \/home\/discover/);
 });
 
-for (const failure of ['build', 'backup', 'start', 'unsafe-owner', 'unsafe-mode', 'unsafe-symlink', 'unsafe-dangling', 'unsafe-dotdot', 'unsafe-cr', 'none', 'none-slashes', 'none-nested']) {
+for (const failure of ['build', 'backup', 'start', 'unsafe-owner', 'unsafe-mode', 'unsafe-symlink', 'unsafe-dangling', 'unsafe-dotdot', 'unsafe-cr', 'none', 'none-slashes', 'none-nested', 'release-ok', 'release-checksum']) {
   test(`deployment ${failure}: ordering and recovery with isolated command doubles`, t => {
     const dir = mkdtempSync(join(tmpdir(), 'discover-deploy-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -70,12 +71,22 @@ for (const failure of ['build', 'backup', 'start', 'unsafe-owner', 'unsafe-mode'
     mkdirSync(bin); mkdirSync(app); mkdirSync(join(app, 'scripts'));
     const log = join(dir, 'log');
     const executable = (path, body) => writeFileSync(path, `#!/bin/bash\n${body}\n`, { mode: 0o755 });
-    executable(join(bin, 'id'), 'echo 0');
+    executable(join(bin, 'id'), 'if [[ $# == 1 ]]; then echo 0; else echo 1001; fi');
     // Only this isolated fixture's metadata is simulated. Real link tests remain.
     executable(join(bin, 'stat'), 'if [[ "$2" == %a ]]; then\n if [[ "$FAILURE" == unsafe-mode && "${@: -1}" == "$TEST_DIR" ]]; then echo 777; else echo 755; fi\nelse\n if [[ "$FAILURE" == unsafe-owner && "${@: -1}" == "$TEST_DIR" ]]; then echo 1000; else echo 0; fi\nfi');
     executable(join(bin, 'flock'), 'exit 0');
     executable(join(bin, 'sleep'), 'exit 0');
-    executable(join(bin, 'runuser'), 'shift 3\ncase "$1" in\n git) echo pull >> "$TEST_LOG"; exit 0;;\n env) echo build >> "$TEST_LOG"; [[ "$FAILURE" != build ]]; exit $?;;\n *) exec "$@";;\nesac');
+    executable(join(bin, 'runuser'), `shift 3
+case "$1" in
+ git) echo pull >> "$TEST_LOG"; exit 0;;
+ env) echo build >> "$TEST_LOG"; [[ "$FAILURE" != build ]]; exit $?;;
+ bash)
+   [[ "$2" == -s && "\${@: -1}" == v2.53 ]] || exit 60
+   echo download >> "$TEST_LOG"
+   if [[ "$FAILURE" == release-checksum ]]; then printf '%064d\\n' 0
+   else hash=$(sha256sum discover.next); echo "\${hash%% *}"; fi;;
+ *) exec "$@";;
+esac`);
     executable(join(bin, 'chown'), 'exit 0');
     executable(join(bin, 'sqlite3'), 'if [[ "$*" == *quick_check* ]]; then echo ok; else echo backup >> "$TEST_LOG"; [[ "$FAILURE" != backup ]]; fi');
     executable(join(bin, 'journalctl'), 'exit 0');
@@ -96,20 +107,25 @@ for (const failure of ['build', 'backup', 'start', 'unsafe-owner', 'unsafe-mode'
     // Substitute only the lock location in the test copy, never touch /run/lock.
     const script = readFileSync(join(root, 'scripts/deploy.sh'), 'utf8').replace('/run/lock/discover-deploy.lock', join(dir, 'lock'));
     writeFileSync(join(dir, 'deploy.sh'), script);
-    const r = spawnSync('bash', [join(dir, 'deploy.sh')], { encoding: 'utf8', env: { ...process.env, APP_DIR: app, BACKUP_ROOT: backupRoot, PATH: `${bin}:${process.env.PATH}`, TEST_DIR: dir, TEST_LOG: log, FAILURE: failure } });
+    const release = failure.startsWith('release-');
+    const args = release ? ['--release','v2.53'] : [];
+    const r = spawnSync('bash', [join(dir, 'deploy.sh'), ...args], { encoding: 'utf8', env: { ...process.env, APP_DIR: app, BACKUP_ROOT: backupRoot, PATH: `${bin}:${process.env.PATH}`, TEST_DIR: dir, TEST_LOG: log, FAILURE: failure } });
     const events = readFileSync(log, 'utf8');
-    if (failure === 'build' || failure.startsWith('unsafe-')) {
+    if (release) assert.doesNotMatch(events, /pull|build/);
+    if (failure === 'build' || failure.startsWith('unsafe-') || failure === 'release-checksum') {
       assert.notEqual(r.status, 0); assert.doesNotMatch(events, /systemctl stop/);
       if (failure.startsWith('unsafe-')) assert.match(r.stderr, /backup.*(trusted|symlink|root-owned|invalid)|invalid backup/i);
+      if (failure === 'release-checksum') assert.match(r.stderr, /Candidate changed/);
       if (failure === 'unsafe-symlink') assert.deepEqual(require('node:fs').readdirSync(join(dir, 'target')), []);
       if (failure === 'unsafe-owner' || failure === 'unsafe-mode') assert.equal(require('node:fs').existsSync(join(dir, 'backups')), false);
     }
     else {
-      assert.ok(events.indexOf('build') < events.indexOf('systemctl stop'));
+      assert.ok(events.indexOf(release ? 'download' : 'build') < events.indexOf('systemctl stop'));
       assert.ok(events.indexOf('systemctl stop') < events.indexOf('backup'));
       assert.match(events, /systemctl start/);
-      assert.equal(r.status === 0, failure.startsWith('none'), r.stderr);
-      assert.match(readFileSync(join(app, 'discover'), 'utf8'), failure.startsWith('none') ? /echo new/ : /echo old/);
+      const success = failure.startsWith('none') || failure === 'release-ok';
+      assert.equal(r.status === 0, success, r.stderr);
+      assert.match(readFileSync(join(app, 'discover'), 'utf8'), success ? /echo new/ : /echo old/);
     }
     assert.equal(readFileSync(join(app, 'test.db'), 'utf8'), 'fixture');
     assert.equal(readFileSync(sentinel, 'utf8'), 'untouched');

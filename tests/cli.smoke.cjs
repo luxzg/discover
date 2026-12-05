@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const { spawn, spawnSync } = require('node:child_process');
-const binary = path.resolve(__dirname, '../discover');
+const binary = process.env.DISCOVER_TEST_BINARY || path.resolve(__dirname, '../discover');
 const example = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../config.example.json')));
 
 function fixture(t) {

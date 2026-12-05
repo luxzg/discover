@@ -7,7 +7,8 @@ case "${1:-}" in
   ''|--production) modes=(production) ;;
   --development) modes=(development) ;;
   --all) modes=(production development) ;;
-  *) echo 'Usage: bash scripts/test-browser.sh [--production|--development|--all]' >&2; exit 2 ;;
+  --artifact) modes=(artifact) ;;
+  *) echo 'Usage: bash scripts/test-browser.sh [--production|--development|--all|--artifact]' >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
 export PLAYWRIGHT_MODULE=${PLAYWRIGHT_MODULE:-$HOME/dev/playwright-tools/node_modules/playwright}
@@ -18,7 +19,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 for mode in "${modes[@]}"; do
   echo "==> Browser validation: $mode build, synthetic loopback services only"
-  if [[ $mode == production ]]; then
+  if [[ $mode == artifact ]]; then
+    binary=${DISCOVER_TEST_BINARY:-}
+    [[ $binary == /* && -x "$binary" ]] || { echo 'Release artifact must be an absolute executable path.' >&2; exit 1; }
+  elif [[ $mode == production ]]; then
     bash scripts/build.sh
     binary="$ROOT/discover"
   else

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-05 16:17 CET - v2.53
+
+- Added static Linux amd64 and arm64 GitHub Release binaries, a SHA-256
+  manifest and a versioned installer. The backed-up SSH updater can deploy a
+  tagged binary without Git, Go or module downloads on the server.
+- Preserved source builds as a fallback and kept service config, SQLite
+  data, ranking behavior and SearXNG unchanged.
+
 ## 2026-12-05 15:03 CET - Docs / Publish after each commit
 
 - Recorded the standing instruction to push every successful commit to GitHub

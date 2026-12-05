@@ -13,8 +13,8 @@ Discover is a single-binary Go application that builds a personal, Discover-like
 
 ## Current Status
 
-**2026-12-05:** v2.52 refreshes the build toolchain and embedded dependencies;
-use the normal backed-up update in `INSTALL.md` section 7. The operator
+**2026-12-05:** v2.53 adds tagged Linux binary releases and a backed-up updater
+that does not require Go or a Git checkout on the server. The operator
 confirmed v2.51 was live and grouped several sources into the first story card.
 The longer Grouped field trial remains open; this maintenance release does not
 change its matching rules. The closed November audit is in `REMEDIATION.md`.
@@ -67,7 +67,14 @@ and rules affect the shared database. Automatic domain learning is not enabled.
 - Optional auto-hide for low-score unread items via `auto_hide_below_score`
 - Retention culling for old low-value unread items
 
-## Build
+## Install
+
+For Linux x86-64 or ARM64, use a tagged binary from
+[GitHub Releases](https://github.com/luxzg/discover/releases). Follow
+`INSTALL.md` for the reviewed installer, config, and systemd service. No Go,
+Git, Node, or npm is needed on the server for binary installs and updates.
+
+## Build from Source
 
 Requires Git, Bash, standard Linux utilities and Go 1.26.8 or newer. That is the
 module minimum, not the deployment recommendation: build with a current
@@ -135,19 +142,21 @@ If you run Discover via `systemd`, use this update flow:
 git status --short
 git pull --ff-only
 # Review local scripts/deploy.sh before it is sent to the server with sudo.
-./scripts/run_remote_update.sh
+./scripts/run_remote_update.sh --release v2.53
 ```
 
 Or pass host/user as arguments:
 
 ```bash
-./scripts/run_remote_update.sh -ip 10.10.10.10 -user myusername
+./scripts/run_remote_update.sh --release v2.53 -ip 10.10.10.10 -user myusername
 ```
 
 For remote/server-side and manual fallback options, see `INSTALL.md` section `7`.
 
-The wrapper builds before stopping the service, backs up SQLite/config/binary,
-then replaces the binary and restarts. It never automatically restores a database.
+Use your intended published tag. The wrapper downloads and verifies the binary
+before stopping the service, backs up SQLite/config/binary, then replaces the
+binary and restarts. It never automatically restores a database. Without
+`--release`, it still supports the old server-side source build.
 When upgrading from before v2.23, the first upgraded start migrates derived story
 identities and date storage; see INSTALL.md section 7.4 for version-specific
 migrations. Existing scores and deliberate/legacy hide decisions are preserved. See `USAGE.md`

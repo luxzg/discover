@@ -109,9 +109,9 @@ Historical context docs (read-only unless explicitly requested):
 - Browser checks must use synthetic disposable data and test-owned servers, never
   private login state. Keep artifacts ignored, stop owned servers, review screenshots
   and distinguish local deterministic coverage from external-service checks.
-- Rebuild committed artifacts after compiler/dependency changes. Remote scripts
-  build remotely; ask the operator to deploy and verify version/login/feed rather
-  than claiming a laptop compiler update patched the live service.
+- Rebuild committed artifacts after compiler/dependency changes. Deploy a tested
+  tagged binary (or use the server-side build fallback) and verify version,
+  login and feed before claiming the running service is updated.
 - CI and recurring restore drills are intentionally out of scope for this small
   project. TLS renewal/monitoring stays with the operator's existing server scripts.
   Do not repeatedly propose these unless the user changes the requirement.
@@ -271,6 +271,10 @@ Historical context docs (read-only unless explicitly requested):
 - Privileged deployment orchestration must come from an administrator-controlled
   copy. Never run service-owned scripts or candidate binaries as root. Run build,
   candidate inspection and service-checkout file operations as the service user.
+- Prefer deploying a specific published GitHub Release via the backed-up updater.
+  Build and test the exact static assets before publishing; do not move a
+  published tag or replace its assets. Keep source deployment as a fallback and
+  never clean up the server checkout, SDK or backups as part of deployment.
 - SearXNG upgrades use `bash scripts/searxng-update.sh` from an administrator
   checkout with sudo, never the Discover service checkout. Keep existing settings,
   secret, listener, base Python and service unit untouched. Root only orchestrates;

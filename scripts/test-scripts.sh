@@ -4,6 +4,7 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 source "$ROOT/scripts/tool-env.sh"
 cd "$ROOT"
 mapfile -d '' files < <(find scripts -type f -name '*.sh' -print0)
+files+=(install.sh)
 for file in "${files[@]}"; do
   bash -n "$file"
 done

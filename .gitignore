@@ -25,6 +25,8 @@ cookies.txt
 /discover.recovery
 /.discover-build.*
 /.discover-install.*
+/.discover-download.*
+/.discover-release.*
 /backups/
 /.gocache/
 /bin/

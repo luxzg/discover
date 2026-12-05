@@ -5,11 +5,12 @@ set -euo pipefail
 
 REMOTE_HOST=""
 REMOTE_USER=""
+RELEASE=""
 
 usage() {
   cat <<'EOF'
 Usage:
-  ./scripts/run_remote_update.sh [-ip <host_or_ip>] [-user <ssh_user>] [-h|--help]
+  ./scripts/run_remote_update.sh [--release vMAJOR.MINOR[.PATCH]] [-ip <host_or_ip>] [-user <ssh_user>] [-h|--help]
 
 Examples:
   ./scripts/run_remote_update.sh
@@ -33,6 +34,14 @@ while [[ $# -gt 0 ]]; do
         exit 1
       fi
       REMOTE_USER="$2"
+      shift 2
+      ;;
+    --release)
+      if [[ $# -lt 2 || ! $2 =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+        echo 'error: --release requires a version tag such as v2.53' >&2
+        exit 1
+      fi
+      RELEASE="$2"
       shift 2
       ;;
     -h|--help)
@@ -79,6 +88,7 @@ quote_shell() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
 # Send reviewed administrator-side orchestration as one quoted argument. Keep
 # stdin attached to the TTY for SSH/sudo authentication, not a script pipe.
 remote_command="sudo bash -c $(quote_shell "$(cat "$SCRIPT_DIR/deploy.sh")")"
+if [[ -n "$RELEASE" ]]; then remote_command+=" discover-deploy --release $RELEASE"; fi
 ssh -tt "$REMOTE" "$remote_command"
 
 echo
