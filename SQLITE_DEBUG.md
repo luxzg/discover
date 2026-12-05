@@ -73,7 +73,7 @@ status, or training labels. No manual SQL update is needed.
 
 ## Engine Versus CLI Version
 
-Discover v2.26 embeds SQLite 3.53.4 through `modernc.org/sqlite` v1.58.0.
+Discover v2.52 embeds SQLite 3.54.1 through `modernc.org/sqlite` v1.64.0.
 It does not use the system `sqlite3` executable for normal database access.
 `sqlite3 --version` (or `SELECT sqlite_version()` inside that CLI) reports the
 CLI's engine version, not Discover's. To see which driver the binary was built

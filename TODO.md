@@ -26,7 +26,8 @@ Build an admin-side helper that analyzes articles marked as `read` or `useful`, 
 
 ## Grouped Feed Field Trial
 
-Next: field-test v2.51 on several Grouped pages and the Admin report. Two
+The operator confirmed the v2.51 deployment and an initial multi-source card.
+Next: compare several Grouped pages as new ingestions arrive. Two
 offline weeks supported trying broader matches, but the operator identified
 a downstream system launch versus its component announcement as a false
 merge. Check for that distinction and cross-page repeats on the live feed.

@@ -13,13 +13,11 @@ Discover is a single-binary Go application that builds a personal, Discover-like
 
 ## Current Status
 
-**2026-11-22:** v2.49's switchable Grouped feed trial is operator-confirmed
-live. v2.50 added the on-demand Admin Feed Grouping report. v2.51 broadens
-opt-in event matching after offline trials on two weeks of reading history;
-component announcements and downstream rack deployments are distinct news.
-Use the normal backed-up update in `INSTALL.md` section 7. No manual conversion,
-new config or ingestion is needed to try Grouped. Its accuracy on the live
-feed is not yet established. The closed November audit is in `REMEDIATION.md`.
+**2026-12-05:** v2.52 refreshes the build toolchain and embedded dependencies;
+use the normal backed-up update in `INSTALL.md` section 7. The operator
+confirmed v2.51 was live and grouped several sources into the first story card.
+The longer Grouped field trial remains open; this maintenance release does not
+change its matching rules. The closed November audit is in `REMEDIATION.md`.
 
 This is a single-reader/shared-feed service, not a multi-user tenant system.
 Feed and Admin credentials separate privileges, not personal libraries; actions

@@ -3,9 +3,14 @@ set -euo pipefail
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 source "$ROOT/scripts/tool-env.sh"
 cd "$ROOT"
-[[ $# == 0 ]] || { echo 'Usage: bash scripts/test-sqlite-upgrade.sh' >&2; exit 2; }
+[[ $# -le 1 ]] || { echo 'Usage: bash scripts/test-sqlite-upgrade.sh [--previous]' >&2; exit 2; }
 # v2.25 module locks: last release with modernc.org/sqlite v1.39.1.
-baseline=65f1d54a4eea9e0c47e213c621f661fe8bcabe1e
+case "${1:-}" in
+  '') baseline=65f1d54a4eea9e0c47e213c621f661fe8bcabe1e ;;
+  # v2.51 module locks: last release with modernc.org/sqlite v1.58.0.
+  --previous) baseline=ee5af45dfaba72b63463e45a3205ae3cac11d7ed ;;
+  *) echo 'Usage: bash scripts/test-sqlite-upgrade.sh [--previous]' >&2; exit 2 ;;
+esac
 git cat-file -e "$baseline:go.mod"
 work=$(mktemp -d -t discover-sqlite-compat.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT

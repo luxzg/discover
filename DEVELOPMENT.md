@@ -40,8 +40,8 @@ contents, not cumulative impressions or how earlier pages looked.
 - SQLite CLI for operational backups; shellcheck is optional locally.
 - Python 3 for synthetic SearXNG helper tests (standard library only). Real
   SearXNG packages/venvs are not installed or updated on the development PC.
-- `govulncheck` for the separate dependency/security check: install with
-  `go install golang.org/x/vuln/cmd/govulncheck@latest`.
+- `govulncheck` for the separate dependency/security check: see the shared
+  scanner setup in `MAINTENANCE.md`.
 
 Direct Go dependencies are `modernc.org/sqlite` (pure-Go SQLite) and
 `golang.org/x/net` (bounded HTML parsing for article metadata and bundled public-suffix
@@ -53,14 +53,18 @@ compiler is an operator action, not an automatic download. On legacy servers
 without SDKs, PATH and Go's existing toolchain policy remain unchanged. No
 production Go compilation is run as root.
 
+The same helper selects the newest stable Node 22+ SDK with both Node and npm
+in `$HOME/sdk/node-vX.Y.Z/bin`, otherwise using PATH. Node remains developer-only;
+neither installing it nor changing the local SDK updates the deployed service.
+
 See `MAINTENANCE.md` for monthly tool/dependency reviews, dated scan results,
 download prerequisites and the policy for upgrading compilers without needlessly
 raising the module minimum. Shared toolchains are operator-managed, not installed
 or updated by routine validation. Synthetic compiler doubles isolate HOME as well
 as PATH so a real shared SDK cannot bypass them or trigger external requests.
 
-SQLite is compiled into the binary: `modernc.org/sqlite` v1.58.0 bundles engine
-3.53.4 and requires `modernc.org/libc` v1.75.6. Keep that exact pair together.
+SQLite is compiled into the binary: `modernc.org/sqlite` v1.64.0 bundles engine
+3.54.1 and requires `modernc.org/libc` v1.80.1. Keep that exact pair together.
 The installed `sqlite3` CLI is a separate backup/debug tool, not the app engine.
 
 ## Repeatable Commands
@@ -74,6 +78,9 @@ race check; named bounded modes include `build`, `browser`, `security`, `scale`,
 `scripts`, `js`, `ingest`, `store`, `actions`, `server`, `perf`, `plans` and `bench`. Environment/flags stay inside
 the helper so recurring approvals use a stable entry point. Ordinary production
 builds use the same shared-SDK selection with legacy server fallback.
+After deliberate Go version edits, `bash scripts/audit-check.sh tidy` uses that
+SDK to synchronize go.mod/go.sum; it may download dependencies and is not part
+of an ordinary read-only build.
 
 Run each command separately from the repository root:
 
@@ -125,15 +132,17 @@ For SQLite dependency changes, also run:
 
 ```bash
 bash scripts/test-sqlite-upgrade.sh
+bash scripts/test-sqlite-upgrade.sh --previous
 ```
 
-It builds the current DB package against the v2.25 module locks and current locks
-in temporary directories, then creates/reads/writes a synthetic file with both
-engines. It checks WAL/foreign keys, persisted scores/dates/hide state/counters,
-rollback and integrity. It requires the v2.25 commit in local Git history and may
-download locked modules; it is separate from ordinary offline unit tests. It
-never copies, restores or opens production data. The normal suite separately
-checks legacy schema migration and full store/scoring behavior.
+The default uses the v2.25 module locks; `--previous` uses the v2.51 locks.
+Both build the current DB package against the older and current locks in
+temporary directories, then create, read and write a synthetic file with both
+engines. They check WAL/foreign keys, persisted scores/dates/hide state/counters,
+rollback and integrity. Each requires its baseline commit in local Git history
+and may download locked modules. Neither copies, restores or opens production
+data. The normal suite separately checks legacy schema migration and full
+store/scoring behavior.
 
 The build uses a temporary artifact and atomic rename, embeds commit/build time,
 and never starts the server as a test. A dirty-tree build is a development artifact;

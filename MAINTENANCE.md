@@ -4,7 +4,7 @@
 
 During normal development, check this record about once a month and ask the
 operator to review toolchain/dependency updates when it is stale. Last review:
-**2026-11-06**; next suggested review: **2026-12-06**. This is a workflow reminder,
+**2026-12-05**; next suggested review: **2027-01-05**. This is a workflow reminder,
 not an installed scheduler or unattended upgrade service. Review sooner after
 a relevant vulnerability disclosure. Append dated results; preserve history.
 
@@ -39,17 +39,25 @@ compiler is needed for Go's race detector, not ordinary pure-Go SQLite builds.
 Ask the operator to install missing system packages or browser OS libraries;
 do not install them with sudo automatically.
 
-Install or update the Go scanner deliberately:
+Install or rebuild the shared Go scanner only with operator approval:
 
 ```bash
-go install golang.org/x/vuln/cmd/govulncheck@latest
+./scripts/install-govulncheck.sh
+./scripts/install-govulncheck.sh --install
 ```
 
-This downloads modules and writes to GOBIN (normally `$HOME/go/bin`). Helpers
-select the newest installed stable Go under `$HOME/sdk`, using GOTOOLCHAIN=local
+The first command only prints the plan. The second may download modules and
+writes the pinned scanner to `$HOME/sdk/govulncheck/bin` using the selected SDK;
+it does not replace the legacy `$HOME/go/bin` copy or edit app locks. The
+security helper prefers the shared scanner, falls back to PATH, and keeps
+`GOVULNCHECK` as an explicit override. Helpers select the newest installed
+stable Go under `$HOME/sdk`, using GOTOOLCHAIN=local
 so missing compilers require operator installation there. Without shared SDKs,
 legacy PATH/fallback and toolchain policy remain supported. Helpers never install
 a system compiler or raise the module minimum based on SDK selection alone.
+Developer helpers also prefer the newest stable Node 22+ SDK with both Node
+and npm under `$HOME/sdk/node-vX.Y.Z/bin`, falling back to PATH when absent.
+The operator installs and verifies SDK archives; these helpers only select them.
 
 Check the shared Playwright installation and matching Chromium:
 
@@ -125,6 +133,10 @@ It also audits the shared tooling's lockfile read-only using npm's prefix option
 an unavailable shared lock is a failed check, not a clean result.
 It fails on scanner/audit errors. It is fail-fast: resolve earlier failures and
 rerun to ensure later checks execute. Failed/offline scans are never clean results.
+Use `bash scripts/security-check.sh --npm-only` to audit both lockfiles
+independently when the Go scanner is unavailable. Rebuild the shared scanner
+with the selected Go release after a major toolchain change if it cannot load
+the new compiler's standard-library sources.
 Use `GOVULNCHECK` to select another installed scanner if necessary. Build first
 for `--binary`; `go version -m ./discover` identifies the artifact's actual
 compiler/dependencies, not just the current shell's compiler.
@@ -138,6 +150,30 @@ from production. Neither advisory database guarantees detection of every issue,
 including upstream SQLite engine vulnerabilities or local application logic flaws.
 
 ## Dated Review Results
+
+### 2026-12-05 14:17 CET - v2.52 Toolchain And Dependencies
+
+- Selected Go 1.27.4 and Node 26.14.0 / npm 11.21.3 from operator-verified
+  shared SDKs. The [official Go release feed](https://go.dev/dl/) also listed
+  Go 1.26.11; the application minimum remains 1.26.8, and Node remains
+  development-only. No SearXNG or production service changes.
+- Updated x/net to v0.63.0 and SQLite to driver v1.64.0 (engine 3.54.1), with
+  libc pinned to its upstream requirement v1.80.1. Reviewed [driver changes
+  and options](https://gitlab.com/cznic/sqlite/-/blob/v1.64.0/CHANGELOG.md);
+  no new VFS, SQLite settings, application schema or config changes.
+  No project npm package updates; no independent transitive Go upgrades.
+- Vet, race, script, JS and CLI checks passed, as did the 40,000-article hide
+  fixture. Synthetic SQLite 3.50.4 and 3.53.4 files both reopened with their
+  old engines after 3.54.1 writes. These are isolated compatibility tests,
+  not a production restore or remote validation.
+- All 36 production/development desktop/mobile browser cases passed with
+  shared Playwright 1.64.1 and Chromium 156.0.8078.4. The shared audit reported
+  zero; a newer [Playwright 1.65.2](https://github.com/microsoft/playwright/releases/tag/v1.65.2)
+  is available but the shared Playwright installation was not changed.
+- The legacy govulncheck v1.8.0 could not parse Go 1.27 sources. Rebuilt v1.10.0
+  with Go 1.27.4 in the shared SDK tree. Source and binary scans with it found
+  no known vulnerabilities (DB 2026-12-04 21:12:45 UTC). Both npm audits
+  including dev dependencies reported zero. Results are dated, not a safety guarantee.
 
 ### 2026-11-20 08:50 CET - Go 1.26.11 Patch Refresh
 

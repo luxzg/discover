@@ -23,17 +23,17 @@ For downloads and official install instructions:
 - https://go.dev/dl/
 - https://go.dev/doc/install
 
-Example (amd64 Linux, Go 1.26.11):
+Example (amd64 Linux, Go 1.27.4):
 
 ```bash
-curl -fLO https://go.dev/dl/go1.26.11.linux-amd64.tar.gz
-sha256sum go1.26.11.linux-amd64.tar.gz
+curl -fLO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+sha256sum go1.27.4.linux-amd64.tar.gz
 # Compare with the SHA256 published on go.dev/dl before extracting.
 mkdir -p "$HOME/sdk"
-mkdir "$HOME/sdk/go1.26.11"
-tar -C "$HOME/sdk/go1.26.11" --strip-components=1 -xzf go1.26.11.linux-amd64.tar.gz
+mkdir "$HOME/sdk/go1.27.4"
+tar -C "$HOME/sdk/go1.27.4" --strip-components=1 -xzf go1.27.4.linux-amd64.tar.gz
 
-echo 'export PATH="$HOME/sdk/go1.26.11/bin:$HOME/go/bin:$PATH"' >> ~/.profile
+echo 'export PATH="$HOME/sdk/go1.27.4/bin:$HOME/go/bin:$PATH"' >> ~/.profile
 source ~/.profile
 
 go version
@@ -363,6 +363,12 @@ sudo bash ./scripts/deploy.sh
 If you changed config keys in a new release, review and update `config.json` before starting the service.
 
 ### 7.4 Upgrade Checks And Recovery
+
+v2.52 bundles a new SQLite engine. Use the normal backed-up update; no
+separate SQLite CLI upgrade or application schema/config change is required.
+Confirm the service, signed-in feed, and Admin afterward. Node/npm are not
+needed on the server. Installing a Go SDK alone does not update the service;
+the update helper builds the binary with the server's selected compiler.
 
 For v2.51 use the normal backed-up update. At first startup Discover reindexes
 the last 45 days of candidate headlines before serving HTTP, in small resumable

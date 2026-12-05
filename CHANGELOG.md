@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-05 14:08 CET - v2.52
+
+- Updated the bundled SQLite driver to v1.64.0 (SQLite 3.54.1), paired with
+  its required libc v1.80.1. Updated Go's networking/HTML module to v0.63.0.
+  The Go minimum stays 1.26.8; no application schema or config changes.
+- Validated with shared Go 1.27.4 and added shared Node/npm selection
+  for development checks. Added an opt-in installer for the Go 1.27-compatible
+  shared scanner. SearXNG is unchanged.
+
 ## 2026-11-22 20:14 CET - v2.51
 
 - Grouped (trial) can now recognize differently worded reports of a shared
