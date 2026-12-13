@@ -16,8 +16,9 @@ Discover is a single-binary Go application that builds a personal, Discover-like
 **2026-12-13:** v2.54 maintenance updates the Go dependency, login limits,
 background polling, search warnings, date validation, archive consistency and
 deployment readiness. See [maintenance checks](MAINTENANCE.md) and
-[release instructions](INSTALL.md). The last operator-confirmed release is
-v2.53 via the backed-up binary updater. The Grouped field trial remains open;
+[release instructions](INSTALL.md). The operator confirmed v2.54 login on
+both pages and grouped coverage. Scheduled ingestion still needs checking.
+The Grouped field trial remains open;
 no matching rules changed. The closed November audit is in `REMEDIATION.md`.
 
 This is a single-reader/shared-feed service, not a multi-user tenant system.
@@ -156,7 +157,9 @@ For remote/server-side and manual fallback options, see `INSTALL.md` section `7`
 
 Use your intended published tag. The wrapper downloads and verifies the binary
 before stopping the service, backs up SQLite/config/binary, then replaces the
-binary and restarts. It never automatically restores a database. Without
+binary and restarts. After readiness it removes the unchanged staged binary
+and keeps two verified deployment snapshots (see INSTALL.md section 7.2 for
+exceptions). It never automatically restores a database. Without
 `--release`, it still supports the old server-side source build.
 When upgrading from before v2.23, the first upgraded start migrates derived story
 identities and date storage; see INSTALL.md section 7.4 for version-specific

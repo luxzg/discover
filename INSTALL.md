@@ -307,12 +307,29 @@ executing service-user-writable scripts as root), then:
 6. Requires an active systemd MainPID running the installed executable with a
    listening TCP socket on two successive checks (up to 180, one second apart).
    The standard service runs Discover directly, not through a wrapper.
-   After readiness, version/status/journal display errors only warn.
+7. After readiness, removes `discover.next` as the service user only if it still
+   has the staged file identity and checksum. Rotates verified recovery points
+   as described below. Cleanup and status/journal display errors only warn.
 
 Download, checksum and config failures leave the running binary alone. Failures after stopping
 attempt to restart the prior service; failures between swapping and readiness attempt to restore
-the previous binary first. **No database is ever restored automatically.** Backups
-and failed snapshots are retained under `/var/backups/discover/`; copy important backups off-host.
+the previous binary first. **No database is ever restored automatically.**
+
+**Retention (release and source updates):** The updated administrator-side
+script keeps the last two successful deployment snapshots per installation
+under `/var/backups/discover/` by default. It records their names and SHA-256
+checksums in a private `.discover-history-*` file keyed by app directory,
+service name and user. Do not edit that file. Only after SQLite verification
+and service readiness can a third success retire the oldest verified snapshot.
+The updater checks contents and layout before removal, not folder timestamps.
+
+Older untracked snapshots, failed updates, changed or unexpected files, manual
+backups and SearXNG are outside rotation. These may need separate manual review;
+check warnings and free space. Copy important recovery points off-host before
+they rotate. Allow space for a new snapshot while the previous two still exist.
+No new binary or service restart is needed to enable this policy: use the updated
+administrator checkout on your next deployment.
+
 Custom `BACKUP_ROOT` paths must have root-owned directories and ancestors without
 group/other write access. Symlinks, `.`/`..` components and `/` are refused before
 snapshot writes; the updater does not repair untrusted ownership/permissions.

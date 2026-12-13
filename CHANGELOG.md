@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-13 17:46 CET - Tooling / Deployment cleanup
+
+- After readiness, remove the unchanged staged binary and retain the two newest
+  verified Discover deployment snapshots per installation. Preserve untracked,
+  failed and modified snapshots. Applies to both release and source deployments.
+- Added isolated cleanup, failure and WAL backup tests. No app version change.
+
 ## 2026-12-13 17:11 CET - Docs / Release verification
 
 - Recorded the v2.54 release scans, native tests and public download checks

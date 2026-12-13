@@ -38,6 +38,9 @@ contents, not cumulative impressions or how earlier pages looked.
 - Node.js 22+ and npm for JavaScript/deployment-script tests and developer-only
   Playwright browser tests. Unit/script tests themselves use Node built-ins.
 - SQLite CLI for operational backups; shellcheck is optional locally.
+  `./scripts/test-scripts.sh` includes a disposable WAL backup and rotation
+  check when both the CLI and Node's built-in `node:sqlite` are available.
+  SSH, systemd and privileged operations are simulated.
 - Python 3 for synthetic SearXNG helper tests (standard library only). Real
   SearXNG packages/venvs are not installed or updated on the development PC.
 - `govulncheck` for the separate dependency/security check: see the shared

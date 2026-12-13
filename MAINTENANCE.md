@@ -173,6 +173,13 @@ tests and all 18 browser cases; arm64 was not executed. The public installer,
 manifest and binaries matched the local files, and temporary amd64 first install
 and staging passed. This does not confirm production deployment.
 
+### 2026-12-13 - Post-deployment cleanup
+
+The operator confirmed v2.54 login in both UIs. The subsequent updater-only
+change passed ShellCheck and `./scripts/test-scripts.sh` (63 Node, 8 Python),
+including real SQLite WAL backup with simulated deployment, readiness failure,
+tampered snapshot and staging replacement. No production rotation was run.
+
 ### 2026-12-13 - v2.54 pre-release verification
 
 - Go 1.27.5, x/net v0.64.0, unchanged Go minimum and SQLite driver.
@@ -491,8 +498,8 @@ and staging passed. This does not confirm production deployment.
 
 CI and recurring restore drills were declined as unnecessary for this small
 project. TLS renewal/monitoring remains the operator's responsibility through
-existing server scripts. These suggestions are closed, not pending work; normal
-deployment snapshots and deliberate recovery procedures remain unchanged.
+existing server scripts. These suggestions are closed, not pending work.
+See INSTALL.md section 7 for deployment snapshot retention and manual recovery.
 
 ## Follow-up Improvements
 

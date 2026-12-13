@@ -274,7 +274,10 @@ Historical context docs (read-only unless explicitly requested):
 - Prefer deploying a specific published GitHub Release via the backed-up updater.
   Build and test the exact static assets before publishing; do not move a
   published tag or replace its assets. Keep source deployment as a fallback and
-  never clean up the server checkout, SDK or backups as part of deployment.
+  never clean up the server checkout or SDK as part of deployment. Only remove
+  the unchanged staged binary and rotate verified Discover deployment snapshots
+  after readiness (last two successes per installation; INSTALL.md section 7.2).
+  Preserve failed, untracked, changed, manual and SearXNG backups.
 - SearXNG upgrades use `bash scripts/searxng-update.sh` from an administrator
   checkout with sudo, never the Discover service checkout. Keep existing settings,
   secret, listener, base Python and service unit untouched. Root only orchestrates;

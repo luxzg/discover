@@ -3,6 +3,12 @@
 Archive of completed (or intentionally closed) TODO items.  
 `TODO.md` should contain only active open work.
 
+## 2026-12-13 - Server cleanup
+
+- Operator verified v2.54 feed and Admin access and cleaned obsolete server
+  build files, retaining the live installation and two legacy recovery points.
+  Future successful updates manage their own snapshots and staged binary.
+
 ## 2026-11-22 - v2.49
 
 - Implemented the first optional event-grouping trial as a presentation layer,

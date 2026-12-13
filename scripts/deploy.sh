@@ -65,6 +65,79 @@ install_binary() {
     return 1
   fi
 }
+remove_staged() {
+  # Never remove a different build left by another staging operation.
+  [[ -f ./discover.next && ! -L ./discover.next ]] || return 1
+  local digest
+  digest=$(service sha256sum -- ./discover.next) || return 1
+  [[ ${digest%% *} == "${actual%% *}" ]] || return 1
+  [[ $(service stat -c '%d:%i' -- ./discover.next) == "$staged_id" ]] || return 1
+  service rm -- ./discover.next
+}
+
+# Only recognize the exact layout produced here. Unexpected files (including
+# hidden files), links, or changed content disqualify a snapshot from removal.
+snapshot_digest() (
+  local file digest
+  local -a entries
+  trusted_backup_dir "$1" || exit 1
+  cd -- "$1" || exit 1
+  trusted_backup_dir data || exit 1
+  shopt -s dotglob nullglob
+  entries=(*)
+  (( ${#entries[@]} == 4 )) || exit 1
+  entries=(data/*)
+  (( ${#entries[@]} == 1 )) || exit 1
+  set -- candidate discover.previous config.json data/discover.sqlite3
+  for file in "$@"; do
+    [[ -f "$file" && -s "$file" && ! -L "$file" && $(stat -c %h -- "$file") == 1 ]] || exit 1
+  done
+  digest=$(sha256sum -- "$@" | sha256sum) || exit 1
+  printf '%s\n' "${digest%% *}"
+)
+
+rotate_snapshots() {
+  # The deployment lock serializes this two-entry, newest-first history. Never
+  # infer success or age by scanning directory names or modification times.
+  local scope ledger temp entry name digest prior='' old='' current=${snapshot##*/}
+  local -a history=() keep
+  scope=$(printf '%s\0' "$APP_DIR" "$SERVICE_NAME" "$SERVICE_USER" | sha256sum) || return 1
+  ledger="$backup_root/.discover-history-${scope%% *}"
+  if [[ -e "$ledger" || -L "$ledger" ]]; then
+    [[ -f "$ledger" && ! -L "$ledger" && $(stat -c %u -- "$ledger") == 0 ]] || return 1
+    [[ $(stat -c '%a:%h' -- "$ledger") == 600:1 ]] || return 1
+    mapfile -t history < "$ledger" || return 1
+    (( ${#history[@]} == 1 || ${#history[@]} == 2 )) || return 1
+  fi
+  [[ -d "$snapshot/data" && ! -L "$snapshot/data" ]] || return 1
+  chown -h root -- "$snapshot/data" || return 1
+  digest=$(snapshot_digest "$snapshot") || return 1
+  keep=("$current $digest")
+  for entry in "${history[@]}"; do
+    [[ "$entry" =~ ^release-[a-zA-Z0-9]{8}\ [a-f0-9]{64}$ ]] || return 1
+    name=${entry%% *}
+    [[ "$name" != "$current" && "$name" != "$prior" ]] || return 1
+    prior=$name
+    if ! digest=$(snapshot_digest "$backup_root/$name") || [[ "$digest" != "${entry#* }" ]]; then
+      echo "Warning: snapshot $name missing or changed; leaving it for manual review." >&2
+      continue
+    fi
+    if (( ${#keep[@]} < 2 )); then keep+=("$entry"); else old="$backup_root/$name"; fi
+  done
+  # Publish the two recovery points first. An interruption can leave an extra
+  # snapshot, never a history that directs a later run to delete its own backup.
+  temp=$(mktemp "$ledger.XXXXXXXX") || return 1
+  if ! printf '%s\n' "${keep[@]}" > "$temp" || ! mv -fT -- "$temp" "$ledger"; then
+    rm -f -- "$temp"
+    return 1
+  fi
+  if [[ -n "$old" ]]; then
+    rm -- "$old/data/discover.sqlite3" "$old/config.json" "$old/discover.previous" "$old/candidate" || return 1
+    rmdir -- "$old/data" "$old" || return 1
+    echo "==> Retired verified snapshot ${old##*/}; kept the latest two"
+  fi
+}
+
 echo
 if [[ -n "$release" ]]; then
   echo "==> Downloading and verifying $release as service user; service stays running"
@@ -131,9 +204,11 @@ service test -x "$backup_root" || { echo 'Backup root is not traversable by the 
 snapshot=$(mktemp -d "$backup_root/release-XXXXXXXX")
 trap 'chmod 0700 "$snapshot"' EXIT
 chmod 0711 "$snapshot"
+[[ -f ./discover.next && ! -L ./discover.next ]] || { echo 'Expected a regular staged binary.' >&2; exit 1; }
+staged_id=$(service stat -c '%d:%i' -- ./discover.next)
 service cat ./discover.next > "$snapshot/candidate"
+actual=$(sha256sum -- "$snapshot/candidate")
 if [[ -n "$release" ]]; then
-  actual=$(sha256sum -- "$snapshot/candidate")
   [[ ${actual%% *} == "$expected" ]] || { echo 'Candidate changed after verification; live service unchanged.' >&2; exit 1; }
 fi
 service cat ./discover > "$snapshot/discover.previous"
@@ -173,9 +248,11 @@ echo '==> Stopping service for consistent backup and atomic binary replacement'
 stopped=1
 systemctl stop "$SERVICE_NAME"
 echo
-echo '==> Backing up SQLite, including committed WAL data; snapshots are never deleted'
+echo '==> Backing up SQLite, including committed WAL data'
 service sqlite3 -batch -bail -readonly "$database" '.timeout 10000' ".backup '$snapshot/data/discover.sqlite3'"
-integrity=$(service sqlite3 -batch -bail -readonly "$snapshot/data/discover.sqlite3" 'PRAGMA quick_check;')
+# Only the completed, standalone backup is immutable, never the live database.
+# Avoid creating SQLite WAL/SHM sidecars in the recovery directory.
+integrity=$(cd -- "$snapshot/data" && service sqlite3 -batch -bail -readonly 'file:discover.sqlite3?immutable=1' 'PRAGMA quick_check;')
 [[ "$integrity" == ok ]] || { echo 'Backup integrity check failed; snapshot retained.' >&2; exit 1; }
 echo
 echo '==> Installing candidate and starting service'
@@ -187,6 +264,10 @@ wait_ready || { echo 'Service readiness check failed.' >&2; exit 1; }
 stopped=0
 chmod 0700 "$snapshot"
 trap - EXIT
+echo
+echo '==> Cleaning up staged binary and retaining two verified deployments'
+remove_staged || echo 'Warning: discover.next changed or could not be removed; check staging.' >&2
+rotate_snapshots || echo 'Warning: snapshot rotation incomplete; review the backup directory.' >&2
 echo
 echo '==> Installed version and service status'
 service ./discover --version || echo 'Warning: version display failed.' >&2
