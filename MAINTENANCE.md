@@ -163,6 +163,16 @@ including upstream SQLite engine vulnerabilities or local application logic flaw
 
 ## Dated Review Results
 
+### 2026-12-13 - v2.54 publication verification
+
+The tagged commit `5f6d116` passed the local binary scan. Both static Linux
+release files (amd64/arm64, Go 1.27.5) passed the manifest check and
+`./scripts/security-check.sh --release v2.54` with no known vulnerabilities
+reported against the same December 11 database. Native amd64 passed two CLI
+tests and all 18 browser cases; arm64 was not executed. The public installer,
+manifest and binaries matched the local files, and temporary amd64 first install
+and staging passed. This does not confirm production deployment.
+
 ### 2026-12-13 - v2.54 pre-release verification
 
 - Go 1.27.5, x/net v0.64.0, unchanged Go minimum and SQLite driver.

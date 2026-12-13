@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-13 17:11 CET - Docs / Release verification
+
+- Recorded the v2.54 release scans, native tests and public download checks
+  in MAINTENANCE.md. Operator deployment and scheduled ingestion are pending.
+
 ## 2026-12-13 17:04 CET - v2.54
 
 - Updated x/net to v0.64.0 for the Go 1.27.5 build without raising the module minimum.
