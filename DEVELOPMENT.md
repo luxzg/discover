@@ -96,6 +96,11 @@ tagged installer and all public assets into a disposable directory, compares
 them with the release build, and exercises both native first install and
 staged update.
 
+Before publishing, run `./scripts/security-check.sh --release v2.53` with
+the intended tag to check the exact local amd64 and arm64 files. Check the
+printed commit and review any findings before publication. This is separate
+from the source/npm audit and `--binary` (which scans only `./discover`).
+
 ### Development Validation
 
 The November audit uses `bash scripts/audit-check.sh`: it selects the already

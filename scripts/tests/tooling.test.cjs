@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } = require('node:fs');
+const { copyFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } = require('node:fs');
+const { createHash } = require('node:crypto');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -111,6 +112,50 @@ test('security scanner failure is not reported as a successful scan', () => {
     });
     assert.equal(r.status, 23, r.stderr);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('release scan verifies fixed assets and scans both with the selected SDK scanner', t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'discover-release-scan-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const release = path.join(dir,'dist/v9.12');
+  mkdirSync(release,{recursive:true});
+  mkdirSync(path.join(dir,'scripts'));
+  for (const script of ['security-check.sh','tool-env.sh']) {
+    copyFileSync(path.join(root,'scripts',script),path.join(dir,'scripts',script));
+  }
+  const stub = (name, body) => {
+    const file = path.join(dir,'sdk',name);
+    mkdirSync(path.dirname(file),{recursive:true});
+    writeFileSync(file, '#!/bin/sh\n' + body + '\n', {mode:0o755});
+  };
+  stub('go1.27.5/bin/go','echo go1.27.5');
+  stub('govulncheck/bin/govulncheck','echo legacy; exit 42');
+  stub('go-tools/go1.27.5/govulncheck',`echo "matched $*"
+case "$*" in *amd64) exit 3;; esac`);
+  const assets = ['discover-linux-amd64','discover-linux-arm64'];
+  const sums = assets.map(name => {
+    writeFileSync(path.join(release,name),name);
+    return createHash('sha256').update(name).digest('hex') + '  ' + name + '\n';
+  });
+  writeFileSync(path.join(release,'SHA256SUMS'),sums.join(''));
+  const run = (tag, override='') => spawnSync('bash',['scripts/security-check.sh','--release',tag],{
+    cwd:dir, encoding:'utf8', env:{...process.env,HOME:dir,GOVULNCHECK:override},
+  });
+  assert.equal(run('../v9.12').status,2);
+  let r = run('v9.12');
+  assert.equal(r.status,3,r.stderr);
+  for (const asset of assets) assert.ok(r.stdout.includes('matched -mode binary -show verbose ./' + asset));
+  const legacy = path.join(dir,'sdk/govulncheck/bin/govulncheck');
+  assert.equal(run('v9.12',legacy).status,42);
+  rmSync(path.join(dir,'sdk/go-tools/go1.27.5/govulncheck'));
+  assert.equal(run('v9.12').status,42);
+  writeFileSync(path.join(release,assets[1]),'altered');
+  r = run('v9.12');
+  assert.notEqual(r.status,0);
+  assert.doesNotMatch(r.stdout,/legacy/);
+  rmSync(path.join(release,assets[1]));
+  symlinkSync(assets[0],path.join(release,assets[1]));
+  assert.match(run('v9.12').stderr,/symlink/);
 });
 
 test('npm-only audits both lockfiles without requiring a Go scanner', t => {

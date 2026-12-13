@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-13 16:29 CET - Tooling / Scan tagged release artifacts
+
+- Prefer the shared scanner matching the selected Go SDK. Added a local
+  two-architecture release scan with manifest checks and regression tests.
+  See MAINTENANCE.md for the v2.53 findings. No application or release change.
+
 ## 2026-12-05 16:17 CET - v2.53
 
 - Added static Linux amd64 and arm64 GitHub Release binaries, a SHA-256

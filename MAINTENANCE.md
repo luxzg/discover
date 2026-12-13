@@ -49,8 +49,10 @@ Install or rebuild the shared Go scanner only with operator approval:
 The first command only prints the plan. The second may download modules and
 writes the pinned scanner to `$HOME/sdk/govulncheck/bin` using the selected SDK;
 it does not replace the legacy `$HOME/go/bin` copy or edit app locks. The
-security helper prefers the shared scanner, falls back to PATH, and keeps
-`GOVULNCHECK` as an explicit override. Helpers select the newest installed
+security helper first looks for the SDK-matched scanner at
+`$HOME/sdk/go-tools/<go env GOVERSION>/govulncheck`, then that shared install,
+then PATH. An explicit `GOVULNCHECK` override takes precedence.
+Helpers select the newest installed
 stable Go under `$HOME/sdk`, using GOTOOLCHAIN=local
 so missing compilers require operator installation there. Without shared SDKs,
 legacy PATH/fallback and toolchain policy remain supported. Helpers never install
@@ -127,6 +129,16 @@ operator/opt-in checks, separate from deterministic fixtures.
 
 ## Interpreting Security Checks
 
+Run `./scripts/security-check.sh --release v2.53` (substitute the local release
+tag) to scan both Linux assets in `dist/<tag>/`. This checks the local
+SHA256SUMS against the two expected files, prints embedded build metadata and
+scans without executing or downloading the binaries. Compare the revisions
+with the intended release; the local manifest is not independent proof of
+origin or server state. Both scans are attempted after successful preflight
+even if the first scanner invocation fails. Any nonzero result needs review.
+This mode contacts the Go advisory database but skips source and npm checks;
+run `./scripts/security-check.sh` separately for those.
+
 The security helper prints date and versions, runs `govulncheck -show verbose ./...`,
 optionally scans the already built binary, then runs `npm audit --include=dev`.
 It also audits the shared tooling's lockfile read-only using npm's prefix option;
@@ -150,6 +162,19 @@ from production. Neither advisory database guarantees detection of every issue,
 including upstream SQLite engine vulnerabilities or local application logic flaws.
 
 ## Dated Review Results
+
+### 2026-12-13 16:29 CET - Targeted v2.53 Security Review
+
+- Shared Go 1.27.5 and matched govulncheck v1.10.0, advisory DB 2026-12-11
+  21:51:05 UTC: no source symbol/package matches; GO-2026-7051 and GO-2026-7052
+  were module-only for x/net v0.63.0 (fixed in v0.64.0). Both npm audits
+  including dev dependencies reported zero.
+- Local Linux amd64 and arm64 release files at 828bda9 passed manifest checks.
+  Both embed Go 1.27.4. Binary scans returned 3 with standard library symbol
+  matches GO-2026-7038, GO-2026-7049, GO-2026-7051, GO-2026-7052 and package-only
+  GO-2026-7037, GO-2026-7039. These matches do not establish exploitability.
+  Use a new tag built with patched Go, rescan, and deploy separately. No app
+  rebuild, dependency change or server inspection in this check.
 
 ### 2026-12-05 14:17 CET - v2.52 Toolchain And Dependencies
 
