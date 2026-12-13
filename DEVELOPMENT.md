@@ -96,7 +96,7 @@ tagged installer and all public assets into a disposable directory, compares
 them with the release build, and exercises both native first install and
 staged update.
 
-Before publishing, run `./scripts/security-check.sh --release v2.53` with
+Before publishing, run `./scripts/security-check.sh --release v2.54` with
 the intended tag to check the exact local amd64 and arm64 files. Check the
 printed commit and review any findings before publication. This is separate
 from the source/npm audit and `--binary` (which scans only `./discover`).
@@ -256,8 +256,8 @@ operator-managed TLS are deliberate proportional choices; see FINISHED_TASKS.md.
 ### Current Implementation Constraints
 
 The reviewed HTML parser patch can be reproduced with
-`bash scripts/update-html-parser.sh apply`; its no-argument mode shows usage.
-It updates only x/net to v0.62.0, required sums/transitives, and refuses an
+`./scripts/update-html-parser.sh apply`; its no-argument mode shows usage.
+It updates only x/net to v0.64.0, required sums/transitives, and flags an
 unexpected Go minimum change. This is deliberate networked dependency maintenance,
 not an automatic validation step. Run full checks/scans afterward.
 

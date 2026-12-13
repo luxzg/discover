@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-13 17:04 CET - v2.54
+
+- Updated x/net to v0.64.0 for the Go 1.27.5 build without raising the module minimum.
+- Bound login/session state per role and stopped idle Admin polling extending sessions.
+- Count provider warnings and recovered searches separately, omit queries from logs,
+  and apply the same publication date bounds to search results and metadata.
+- Apply the saved age limit and archive changes in one transaction with one
+  story-clock calculation. Retain reversible archives and document retention checks.
+- Preserve existing backup permissions and check the installed process is listening
+  before accepting a deployment. Diagnostic display failures no longer cause rollback.
+
 ## 2026-12-13 16:29 CET - Tooling / Scan tagged release artifacts
 
 - Prefer the shared scanner matching the selected Go SDK. Added a local

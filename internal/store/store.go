@@ -314,8 +314,14 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 }
 
 func (s *Store) GetSettingInt(ctx context.Context, key string, defaultValue int) (int, error) {
+	return getSettingInt(ctx, s.db, key, defaultValue)
+}
+
+func getSettingInt(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, key string, defaultValue int) (int, error) {
 	var value string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM app_settings WHERE key=?`, key).Scan(&value)
+	err := q.QueryRowContext(ctx, `SELECT value FROM app_settings WHERE key=?`, key).Scan(&value)
 	if errors.Is(err, sql.ErrNoRows) {
 		return defaultValue, nil
 	}

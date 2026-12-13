@@ -224,6 +224,15 @@ func TestUnknownDateSortingAndRetention(t *testing.T) {
 	if err != nil || len(cards) != 2 || cards[0].ID != fresh {
 		t.Fatalf("%+v %v", cards, err)
 	}
+	if stats, err := s.ArchiveOldUnread(t.Context(), 1, true); err != nil || stats.Archived != 1 {
+		t.Fatal(stats, err)
+	}
+	if n, err := s.CullOldUnread(t.Context(), 2, 0); err != nil || n != 0 {
+		t.Fatal("cull deleted archive", n, err)
+	}
+	if stats, err := s.ArchiveOldUnread(t.Context(), 0, true); err != nil || stats.Restored != 1 {
+		t.Fatal(stats, err)
+	}
 	n, err := s.CullOldUnread(context.Background(), 2, 0)
 	if err != nil || n != 1 {
 		t.Fatalf("%d %v", n, err)

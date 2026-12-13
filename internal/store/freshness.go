@@ -12,11 +12,14 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
+// Treat invalid legacy dates as missing without rewriting retained history.
+const validPublication = `julianday(published_at) BETWEEN julianday('2000-01-01') AND julianday('now','+1 day')`
+
 // One group clock prevents a later syndicated copy from making a story new.
 const ageCTE = `WITH clocks AS (
  SELECT CASE WHEN story_key='' THEN 'id:'||id ELSE story_key END AS identity,
  MIN(julianday(COALESCE(first_seen_at,created_at))) AS first_seen,
- MIN(CASE WHEN julianday(published_at)<=julianday('now','+1 day') THEN julianday(published_at) END) AS published
+ MIN(CASE WHEN ` + validPublication + ` THEN julianday(published_at) END) AS published
  FROM articles GROUP BY identity
 ), aged AS (
  SELECT a.*, c.first_seen AS story_first_seen, c.published AS story_published, MIN(c.first_seen,COALESCE(c.published,c.first_seen)) AS age_date
@@ -96,7 +99,11 @@ func (s *Store) PreviewArchive(ctx context.Context, days int) (ArchiveStats, err
 	return stats, err
 }
 
-// Archive is independent of reading/voting/hiding; changing the age limit can undo it.
+func (s *Store) ApplySavedArchive(ctx context.Context) (ArchiveStats, error) {
+	return s.ArchiveOldUnread(ctx, s.maxAgeDays, false)
+}
+
+// For background maintenance days is only a fallback, never a cached DB value.
 func (s *Store) ArchiveOldUnread(ctx context.Context, days int, persistLimit bool) (ArchiveStats, error) {
 	stats := ArchiveStats{Days: days}
 	if !validAgeDays(days) {
@@ -112,23 +119,38 @@ func (s *Store) ArchiveOldUnread(ctx context.Context, days int, persistLimit boo
  ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP`, days); err != nil {
 			return stats, err
 		}
+	} else {
+		days, err = getSettingInt(ctx, tx, "feed_max_age_days", days)
+		if err != nil {
+			return stats, err
+		}
+		if !validAgeDays(days) {
+			return stats, errors.New("invalid saved age limit")
+		}
+		stats.Days = days
 	}
-	res, err := tx.ExecContext(ctx, ageCTE+`UPDATE articles SET archived_at=CURRENT_TIMESTAMP WHERE id IN
- (SELECT id FROM aged WHERE `+archiveEligible+` AND archived_at IS NULL AND ?>0 AND age_date<julianday('now')-?)`, days, days)
+	// Compute story clocks once. Only rows crossing the boundary change.
+	rows, err := tx.QueryContext(ctx, ageCTE+`UPDATE articles SET archived_at=CASE WHEN archived_at IS NULL THEN CURRENT_TIMESTAMP END WHERE id IN
+ (SELECT id FROM aged WHERE `+archiveEligible+` AND (
+ (archived_at IS NULL AND ?>0 AND age_date<julianday('now')-?) OR
+ (archived_at IS NOT NULL AND (?=0 OR age_date>=julianday('now')-?))))
+ RETURNING archived_at IS NOT NULL`, days, days, days, days)
 	if err != nil {
 		return stats, err
 	}
-	stats.Archived, err = res.RowsAffected()
-	if err != nil {
-		return stats, err
+	defer rows.Close()
+	for rows.Next() {
+		var archived bool
+		if err := rows.Scan(&archived); err != nil {
+			return stats, err
+		}
+		if archived {
+			stats.Archived++
+		} else {
+			stats.Restored++
+		}
 	}
-	res, err = tx.ExecContext(ctx, ageCTE+`UPDATE articles SET archived_at=NULL WHERE id IN
- (SELECT id FROM aged WHERE `+archiveEligible+` AND archived_at IS NOT NULL AND (?=0 OR age_date>=julianday('now')-?))`, days, days)
-	if err != nil {
-		return stats, err
-	}
-	stats.Restored, err = res.RowsAffected()
-	if err != nil {
+	if err := rows.Err(); err != nil {
 		return stats, err
 	}
 	return stats, tx.Commit()

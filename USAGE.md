@@ -165,7 +165,10 @@ limit restores qualifying age-archived rows, not deliberately hidden articles.
 takes precedence over `feed_max_age_days` in JSON and persists across restarts.
 
 Every feed query enforces the active limit, even before running archive or ingest.
-Ingest maintains archive marks after enrichment. Admin counts show archived rows
+Ingest reads the saved limit and updates archive marks in one transaction
+after enrichment. Publication dates before 2000 UTC or over 24 hours ahead
+are treated as missing, including for metadata retries; a valid replacement
+can fill the gap. Admin counts show archived rows
 separately from unread/hidden counts. Preview counts both rows that would newly
 archive and rows whose age archive would be restored at the proposed limit.
 Counts include automatic duplicate/score-hidden alternatives, not distinct stories.
@@ -221,7 +224,12 @@ feed, not separate per-user datasets. Client IP drift tolerance does not bypass
 the Admin CIDR allowlist. Do not use historical URL-secret/header fallback flows.
 
 Admin idle lifetime is 24 hours; feed idle lifetime is 90 days. Valid API activity
-renews server state and browser cookie expiry. Cookies are HttpOnly, SameSite
+renews server state and browser cookie expiry, except that automatic Admin
+status and dedupe polling do not count as activity. Leaving the tab open
+does not keep Admin signed in indefinitely. Each role tracks up to 256 sessions
+(soonest expiry evicted first) and 4,096 failed-login addresses. Five failures
+in five minutes block an address for ten minutes. At capacity, untracked
+addresses must wait for expired entries to be removed. Cookies are HttpOnly, SameSite
 Strict and Secure when TLS is enabled. Credentials/tokens are not stored in
 browser local storage. Server restarts invalidate in-memory sessions, so signing
 in again after deployment is expected. Failed logout requests show a retry message
@@ -257,7 +265,16 @@ uncertain submission still needs its existing status/retry flow.
 - If one SearXNG instance fails, the next is tried
 - SearXNG redirects are rejected, including same-origin redirects. Configure the
   actual JSON-serving base URL, not a redirecting alias.
-- An empty result array is success, not an unavailable instance. Partial results are retained, while HTTP, JSON, engine, persistence, thumbnail and maintenance failures produce bounded diagnostics and a final warning/error state. Recovered failover attempts remain visible as warnings.
+- A clean empty result array is success. Valid pages with provider warnings
+  count toward `engine_warning_pages`, not failures. They do not trigger another
+  harvest just because one engine was unavailable. If every page warned and
+  none produced a usable URL, Discover tries failover or reports
+  `all_pages_degraded_empty`. The Admin engine check still shows individual providers.
+- Partial results are retained. The `recovered` count records previous request
+  errors or cooldowns overcome by a successful harvest on another instance.
+  Unrecovered HTTP/JSON, persistence, metadata and maintenance failures still
+  produce bounded diagnostics and an error state. Progress uses topic IDs,
+  not raw search text.
 - Failure `instance` numbers refer to the one-based position in `searxng_instances`; `topic_id` maps to Admin topics. Raw upstream response bodies and URLs are not included in failure summaries.
 - Dedup is two-pass:
   - URL-based hash dedupe at ingest strips only recognized trackers/fragments, preserving identity query parameters such as `?id=123` and raw query ordering/encoding
@@ -334,7 +351,11 @@ the app never changes your config for you.
 
 `auto_hide_below_score` applies to all unread entries at the end of ingestion.
 `feed_min_score` is checked on every feed selection. Retention deletes old rows
-at/below `cull_max_score` only when unread or automatically score-hidden;
+at/below `cull_max_score` only when unread or automatically score-hidden
+and **not age-archived**. The reversible archive runs first. With an active
+age limit at or below `cull_unread_days`, most old rows will therefore be
+retained, not deleted. These settings are not a disk usage cap. Restored
+rows can become eligible for culling on a subsequent ingestion. As before,
 handled history and duplicate history are retained. Dedupe counts survive restarts
 and increment only once per newly duplicate-marked article, in the same transaction.
 

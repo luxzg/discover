@@ -245,6 +245,15 @@ bucket. Inspect retained archives without modifying them:
 
 ```sql
 SELECT COUNT(*) AS archived FROM articles WHERE archived_at IS NOT NULL;
+
+-- Retention diagnostic: replace 30 and 0 with cull_unread_days and
+-- cull_max_score. Archived matches are protected, not pending deletion.
+SELECT archived_at IS NOT NULL AS protected_by_archive, COUNT(*) AS rows
+FROM articles
+WHERE status IN ('unread','hidden') AND hidden_reason IN ('','score')
+  AND julianday(COALESCE(first_seen_at,created_at)) < julianday('now') - 30
+  AND score <= 0
+GROUP BY protected_by_archive;
 SELECT value AS active_feed_age_days FROM app_settings WHERE key='feed_max_age_days';
 SELECT id, title, status, hidden_reason, first_seen_at, published_at, archived_at
 FROM articles WHERE archived_at IS NOT NULL ORDER BY first_seen_at LIMIT 50;

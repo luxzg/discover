@@ -13,6 +13,7 @@ func normalizeURL(raw string) (normalized, hash, domain string, err error) {
 }
 
 func parsePublished(primary, secondary string) time.Time {
+	latest := time.Now().Add(24 * time.Hour)
 	for _, v := range []string{primary, secondary} {
 		v = strings.TrimSpace(v)
 		if v == "" || strings.EqualFold(v, "null") {
@@ -23,7 +24,7 @@ func parsePublished(primary, secondary string) time.Time {
 			"2006-01-02 15:04:05Z07:00", "2006-01-02 15:04:05 -0700 MST",
 			"2006-01-02 15:04:05", "2006-01-02T15:04:05", "2006-01-02",
 		} {
-			if t, err := time.Parse(layout, v); err == nil {
+			if t, err := time.Parse(layout, v); err == nil && t.UTC().Year() >= 2000 && !t.After(latest) {
 				return t.UTC()
 			}
 		}
@@ -34,7 +35,7 @@ func parsePublished(primary, secondary string) time.Time {
 			zone := fields[len(fields)-1]
 			if offset, ok := zones[zone]; ok {
 				for _, layout := range []string{time.RFC1123, time.RFC822} {
-					if t, err := time.ParseInLocation(layout, v, time.FixedZone(zone, offset)); err == nil {
+					if t, err := time.ParseInLocation(layout, v, time.FixedZone(zone, offset)); err == nil && t.UTC().Year() >= 2000 && !t.After(latest) {
 						return t.UTC()
 					}
 				}

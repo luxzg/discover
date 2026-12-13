@@ -63,7 +63,7 @@ test('wrapper sends trusted local orchestration, not a root command for a servic
   assert.doesNotMatch(args, /exec bash \/home\/discover/);
 });
 
-for (const failure of ['build', 'backup', 'start', 'unsafe-owner', 'unsafe-mode', 'unsafe-symlink', 'unsafe-dangling', 'unsafe-dotdot', 'unsafe-cr', 'none', 'none-slashes', 'none-nested', 'release-ok', 'release-checksum']) {
+for (const failure of ['build', 'backup', 'start', 'wrong-pid', 'private-root', 'unsafe-owner', 'unsafe-mode', 'unsafe-symlink', 'unsafe-dangling', 'unsafe-dotdot', 'unsafe-cr', 'none', 'none-slashes', 'none-nested', 'none-diagnostics', 'release-ok', 'release-checksum']) {
   test(`deployment ${failure}: ordering and recovery with isolated command doubles`, t => {
     const dir = mkdtempSync(join(tmpdir(), 'discover-deploy-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -78,6 +78,7 @@ for (const failure of ['build', 'backup', 'start', 'unsafe-owner', 'unsafe-mode'
     executable(join(bin, 'sleep'), 'exit 0');
     executable(join(bin, 'runuser'), `shift 3
 case "$1" in
+ test) [[ "$FAILURE" != private-root ]]; exit $?;;
  git) echo pull >> "$TEST_LOG"; exit 0;;
  env) echo build >> "$TEST_LOG"; [[ "$FAILURE" != build ]]; exit $?;;
  bash)
@@ -89,8 +90,12 @@ case "$1" in
 esac`);
     executable(join(bin, 'chown'), 'exit 0');
     executable(join(bin, 'sqlite3'), 'if [[ "$*" == *quick_check* ]]; then echo ok; else echo backup >> "$TEST_LOG"; [[ "$FAILURE" != backup ]]; fi');
-    executable(join(bin, 'journalctl'), 'exit 0');
-    executable(join(bin, 'systemctl'), 'echo "systemctl $*" >> "$TEST_LOG"\nif [[ "$FAILURE" == start && "$1" == start && ! -f "$APP_DIR/failed" ]]; then touch "$APP_DIR/failed"; exit 1; fi');
+    executable(join(bin, 'journalctl'), '[[ "$FAILURE" != none-diagnostics ]]');
+    executable(join(bin, 'ss'), 'if [[ "$FAILURE" == wrong-pid ]]; then echo pid=1234,; else echo pid=123,; fi');
+    executable(join(bin, 'systemctl'), `echo "systemctl $*" >> "$TEST_LOG"
+if [[ "$1" == show ]]; then echo 123; fi
+if [[ "$FAILURE" == none-diagnostics && "$1" == status ]]; then exit 1; fi
+if [[ "$FAILURE" == start && "$1" == start && ! -f "$APP_DIR/failed" ]]; then touch "$APP_DIR/failed"; exit 1; fi`);
     executable(join(app, 'discover'), 'echo old');
     executable(join(app, 'discover.next'), 'if [[ "$1" == --database-path ]]; then echo "$APP_DIR/test.db"; else echo new; fi');
     writeFileSync(join(app, 'config.json'), '{}'); writeFileSync(join(app, 'test.db'), 'fixture');
@@ -104,15 +109,18 @@ esac`);
     if (failure === 'unsafe-cr') backupRoot += '\r';
     if (failure === 'none-slashes') backupRoot = `${dir}//backups///`;
     if (failure === 'none-nested') backupRoot = `${dir}/new-parent/backups`;
-    // Substitute only the lock location in the test copy, never touch /run/lock.
-    const script = readFileSync(join(root, 'scripts/deploy.sh'), 'utf8').replace('/run/lock/discover-deploy.lock', join(dir, 'lock'));
+    if (failure === 'private-root') mkdirSync(backupRoot, {mode:0o700});
+    // Isolate both the privileged lock and process identity; shorten timeout.
+    const script = readFileSync(join(root, 'scripts/deploy.sh'), 'utf8').replace('/run/lock/discover-deploy.lock', join(dir, 'lock'))
+      .replace('/proc/$pid/exe', '"$APP_DIR/discover"').replace('attempt<180', 'attempt<4');
     writeFileSync(join(dir, 'deploy.sh'), script);
     const release = failure.startsWith('release-');
     const args = release ? ['--release','v2.53'] : [];
     const r = spawnSync('bash', [join(dir, 'deploy.sh'), ...args], { encoding: 'utf8', env: { ...process.env, APP_DIR: app, BACKUP_ROOT: backupRoot, PATH: `${bin}:${process.env.PATH}`, TEST_DIR: dir, TEST_LOG: log, FAILURE: failure } });
     const events = readFileSync(log, 'utf8');
     if (release) assert.doesNotMatch(events, /pull|build/);
-    if (failure === 'build' || failure.startsWith('unsafe-') || failure === 'release-checksum') {
+    if (failure === 'build' || failure.startsWith('unsafe-') || failure === 'release-checksum' || failure === 'private-root') {
+      if (failure === 'private-root') assert.equal(require('node:fs').statSync(backupRoot).mode & 0o777, 0o700);
       assert.notEqual(r.status, 0); assert.doesNotMatch(events, /systemctl stop/);
       if (failure.startsWith('unsafe-')) assert.match(r.stderr, /backup.*(trusted|symlink|root-owned|invalid)|invalid backup/i);
       if (failure === 'release-checksum') assert.match(r.stderr, /Candidate changed/);
@@ -125,6 +133,8 @@ esac`);
       assert.match(events, /systemctl start/);
       const success = failure.startsWith('none') || failure === 'release-ok';
       assert.equal(r.status === 0, success, r.stderr);
+      if (failure === 'wrong-pid') assert.match(r.stderr, /readiness check failed/);
+      if (failure === 'none-diagnostics') assert.match(r.stderr, /journal display failed/);
       assert.match(readFileSync(join(app, 'discover'), 'utf8'), success ? /echo new/ : /echo old/);
     }
     assert.equal(readFileSync(join(app, 'test.db'), 'utf8'), 'fixture');

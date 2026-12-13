@@ -108,6 +108,10 @@ func TestAgeArchiveReversibleAndStoryClock(t *testing.T) {
 	if err != nil || stats.Restored != 2 {
 		t.Fatal(stats, err)
 	}
+	stats, err = s.ApplySavedArchive(ctx)
+	if err != nil || stats.Days != 90 || stats.Archived != 0 {
+		t.Fatal("stale config overwrote admin limit", stats, err)
+	}
 	cards, err = s.FetchTopUnread(ctx, 10, 1)
 	if err != nil || len(cards) != 2 {
 		t.Fatal(cards, err)
@@ -280,8 +284,15 @@ func TestDateOnlyMetadataAndRetryCooldown(t *testing.T) {
 	ctx := context.Background()
 	topic := addTopic(t, s, "news")
 	id := hitAt(t, s, "https://a.example/date", "Needs date", topic, time.Time{}, time.Now())
-	if _, err := s.db.Exec(`UPDATE articles SET thumbnail_url='https://a.example/image' WHERE id=?`, id); err != nil {
+	if _, err := s.db.Exec(`UPDATE articles SET thumbnail_url='https://a.example/image',published_at='1900-01-01' WHERE id=?`, id); err != nil {
 		t.Fatal(err)
+	}
+	s.ConfigureFreshness(30, 7, 36)
+	if stats, err := s.ApplySavedArchive(ctx); err != nil || stats.Archived != 0 {
+		t.Fatal("bad date aged out story", stats, err)
+	}
+	if cards, err := s.FetchTopUnread(ctx, 10, 1); err != nil || len(cards) != 1 || !cards[0].PublishedAt.IsZero() {
+		t.Fatal("displayed invalid legacy date", cards, err)
 	}
 	rows, err := s.ListMetadataCandidates(ctx, 60, 1, 40, 40)
 	if err != nil || len(rows) != 1 || !rows[0].NeedDate || rows[0].NeedThumbnail {

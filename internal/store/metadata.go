@@ -18,12 +18,12 @@ func (s *Store) ListMetadataCandidates(ctx context.Context, thumbScore, feedScor
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, ageCTE+`, eligible AS (
- SELECT * FROM aged WHERE status='unread' AND archived_at IS NULL AND (?=0 OR age_date>=julianday('now')-?)
+ SELECT *, (`+validPublication+`) IS NOT TRUE AS missing_date FROM aged WHERE status='unread' AND archived_at IS NULL AND (?=0 OR age_date>=julianday('now')-?)
  AND (metadata_checked_at IS NULL OR julianday(metadata_checked_at)<julianday('now','-1 day'))
 ), candidates AS (
  SELECT id FROM (SELECT id FROM eligible WHERE score>=? AND COALESCE(thumbnail_url,'')='' ORDER BY score DESC,id LIMIT ?)
- UNION SELECT id FROM (SELECT id FROM eligible WHERE score>=? AND published_at IS NULL ORDER BY score DESC,id LIMIT ?)
-) SELECT e.id,e.url,COALESCE(e.thumbnail_url,'')='',e.published_at IS NULL
+ UNION SELECT id FROM (SELECT id FROM eligible WHERE score>=? AND missing_date ORDER BY score DESC,id LIMIT ?)
+) SELECT e.id,e.url,COALESCE(e.thumbnail_url,'')='',e.missing_date
  FROM eligible e JOIN candidates c ON c.id=e.id ORDER BY e.score DESC,e.id`, days, days, thumbScore, thumbLimit, feedScore, dateLimit)
 	if err != nil {
 		return nil, err
@@ -50,13 +50,13 @@ func (s *Store) RecordMetadata(ctx context.Context, id int64, thumb string, publ
 		return false, false, err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(thumbnail_url,'')='' AND ?<>'',published_at IS NULL AND ? IS NOT NULL FROM articles WHERE id=?`, thumb, dbTimestamp(published), id).Scan(&imageFilled, &dateFilled)
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(thumbnail_url,'')='' AND ?<>'',(`+validPublication+`) IS NOT TRUE AND ? IS NOT NULL FROM articles WHERE id=?`, thumb, dbTimestamp(published), id).Scan(&imageFilled, &dateFilled)
 	if err != nil {
 		return false, false, err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE articles SET
  thumbnail_url=CASE WHEN COALESCE(thumbnail_url,'')='' AND ?<>'' THEN ? ELSE thumbnail_url END,
- published_at=COALESCE(published_at,?),metadata_checked_at=CURRENT_TIMESTAMP WHERE id=?`, thumb, thumb, dbTimestamp(published), id)
+ published_at=CASE WHEN ? THEN ? ELSE published_at END,metadata_checked_at=CURRENT_TIMESTAMP WHERE id=?`, thumb, thumb, dateFilled, dbTimestamp(published), id)
 	if err != nil {
 		return false, false, err
 	}

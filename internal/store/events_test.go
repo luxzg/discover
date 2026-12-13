@@ -92,7 +92,8 @@ func TestGroupedFeedAdvance(t *testing.T) {
 func TestEventClockAmbiguityAndCorrection(t *testing.T) {
 	s := testStore(t)
 	ctx := t.Context()
-	now := time.Now().UTC()
+	// Keep the full 60-hour timeline within valid publication dates.
+	now := time.Now().UTC().Add(-72 * time.Hour)
 	create := func(n int, offset time.Duration) int64 {
 		return hitAt(t, s, fmt.Sprintf("https://source.example/%d", n), fmt.Sprintf("Qorix RTX 7090 %s", []string{"starts shipping", "begins shipping", "now shipping", "is shipping"}[n]), 0, now.Add(offset), now)
 	}

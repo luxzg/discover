@@ -1,9 +1,48 @@
 package auth
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
+
+func TestBoundedLoginAndIdleExpiry(t *testing.T) {
+	g, _ := New("secret", []string{})
+	u, _ := NewUserGuard("reader", "secret")
+	const ip = "192.0.2.1"
+	outcomes := make(chan error, 20)
+	for i := 0; i < 20; i++ {
+		go func() { outcomes <- g.ValidateSecret("wrong", ip) }()
+	}
+	denied := 0
+	for i := 0; i < 20; i++ {
+		if <-outcomes == ErrUnauthorized {
+			denied++
+		}
+	}
+	if denied != 5 || g.ValidateSecret("secret", ip) != ErrBlocked || u.ValidateCredentials("reader", "secret", ip) != nil {
+		t.Fatal("login limit or role isolation", denied)
+	}
+	for i := 0; i < maxAttempts; i++ {
+		g.ValidateSecret("wrong", fmt.Sprintf("2001:db8::%x", i))
+	}
+	if len(g.attempts) != maxAttempts {
+		t.Fatal("unbounded attempts")
+	}
+	g.attempts[ip] = attempt{BlockedUntil: time.Now().Add(-time.Second)}
+	if g.ValidateSecret("secret", ip) != nil {
+		t.Fatal("expired block")
+	}
+	for i := 0; i <= maxSessions; i++ {
+		token, expires, err := g.NewSession(ip, time.Hour)
+		if err != nil || !g.active(token) || !g.sessions[token].ExpiresAt.Equal(expires) {
+			t.Fatal("passive renewal or invalid token")
+		}
+	}
+	if len(g.sessions) != maxSessions {
+		t.Fatal("session bound")
+	}
+}
 
 func TestCIDRsFailClosed(t *testing.T) {
 	for _, cidrs := range [][]string{nil, {"wrong"}, {"127.0.0.1/32", "wrong"}} {

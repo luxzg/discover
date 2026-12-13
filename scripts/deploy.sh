@@ -25,6 +25,29 @@ cd "$APP_DIR"
 exec 9>/run/lock/discover-deploy.lock
 flock -n 9 || { echo 'Another deployment is running.' >&2; exit 1; }
 service() { runuser -u "$SERVICE_USER" -- "$@"; }
+command -v ss >/dev/null || { echo 'Install iproute2 (ss) before deploying.' >&2; exit 1; }
+wait_ready() {
+  # Type=simple reports active before database preparation or TCP bind. Discover
+  # has one TCP listener. Verify both the process image and its listening socket.
+  local pid previous='' sockets attempt
+  for ((attempt=0; attempt<180; attempt++)); do
+    systemctl is-active --quiet "$SERVICE_NAME" || return 1
+    pid=$(systemctl show --property=MainPID --value "$SERVICE_NAME") || return 1
+    if [[ $pid =~ ^[1-9][0-9]*$ && /proc/$pid/exe -ef "$APP_DIR/discover" ]]; then
+      sockets=$(ss -H -ltnp) || return 1
+      if [[ $sockets == *"pid=$pid,"* ]]; then
+        if [[ $previous == "$pid" ]]; then return 0; fi
+        previous=$pid
+      else
+        previous=''
+      fi
+    else
+      previous=''
+    fi
+    sleep 1
+  done
+  return 1
+}
 install_binary() {
   # Never copy through predictable service-owned candidate/recovery aliases.
   local staged
@@ -103,8 +126,8 @@ for part in "${backup_parts[@]}"; do
   if [[ ! -e "$prefix" ]]; then mkdir -m 0711 -- "$prefix"; fi
   trusted_backup_dir "$prefix"
 done
-# Traversal lets the unprivileged candidate run; directory listing remains private.
-chmod 0711 "$backup_root"
+# Never relax an existing backup directory, even temporarily.
+service test -x "$backup_root" || { echo 'Backup root is not traversable by the service; choose a dedicated path.' >&2; exit 1; }
 snapshot=$(mktemp -d "$backup_root/release-XXXXXXXX")
 trap 'chmod 0700 "$snapshot"' EXIT
 chmod 0711 "$snapshot"
@@ -159,12 +182,15 @@ echo '==> Installing candidate and starting service'
 install_binary "$snapshot/candidate"
 swapped=1
 systemctl start "$SERVICE_NAME"
-sleep 3
-systemctl is-active --quiet "$SERVICE_NAME"
+echo '==> Waiting for the installed service to listen (up to 180 checks)'
+wait_ready || { echo 'Service readiness check failed.' >&2; exit 1; }
+stopped=0
+chmod 0700 "$snapshot"
+trap - EXIT
 echo
 echo '==> Installed version and service status'
-service ./discover --version
-systemctl status "$SERVICE_NAME" --no-pager -n 25
-journalctl -u "$SERVICE_NAME" -n 50 --no-pager
+service ./discover --version || echo 'Warning: version display failed.' >&2
+systemctl status "$SERVICE_NAME" --no-pager -n 25 || echo 'Warning: status display failed.' >&2
+journalctl -u "$SERVICE_NAME" -n 50 --no-pager || echo 'Warning: journal display failed.' >&2
 echo
 echo "==> Deployment complete; recovery files retained at $snapshot"

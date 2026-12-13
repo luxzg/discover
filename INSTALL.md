@@ -5,14 +5,16 @@
 - Debian/Ubuntu server
 - `sudo` access
 - Linux x86-64 or ARM64, Bash, curl, CA certificates, `sqlite3`, and standard
-  coreutils/util-linux tools. Git and Go are only needed for a source build.
+  coreutils/util-linux tools. The updater also requires `ss` (iproute2) and
+  root visibility of service process sockets and `/proc` on the host.
+  Git and Go are only needed for a source build.
 - Existing TLS cert/key files (Let’s Encrypt) if running HTTPS directly
 
 ### 1.1 Create dedicated service user
 
 ```bash
 sudo apt update
-sudo apt install curl ca-certificates sqlite3
+sudo apt install curl ca-certificates sqlite3 iproute2
 sudo useradd -m -s /bin/bash discover
 sudo su - discover
 ```
@@ -32,9 +34,9 @@ script before running it, rather than piping a moving branch into Bash.
 Keep running commands as user `discover` in the application directory:
 
 ```bash
-curl -fsSLo install.sh https://raw.githubusercontent.com/luxzg/discover/v2.53/install.sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/luxzg/discover/v2.54/install.sh
 less install.sh
-bash install.sh v2.53
+bash install.sh v2.54
 ./discover --version
 ```
 
@@ -279,13 +281,13 @@ cd ~/dev/discover
 git status --short
 git pull --ff-only
 # Review scripts/deploy.sh before granting it remote sudo privileges.
-./scripts/run_remote_update.sh --release v2.53
+./scripts/run_remote_update.sh --release v2.54
 ```
 
 Or provide values non-interactively:
 
 ```bash
-./scripts/run_remote_update.sh --release v2.53 -ip 10.10.10.10 -user myusername
+./scripts/run_remote_update.sh --release v2.54 -ip 10.10.10.10 -user myusername
 ```
 
 If arguments are not provided, the script prompts for remote host/IP and SSH
@@ -302,10 +304,13 @@ executing service-user-writable scripts as root), then:
 3. Retains the previous binary and config in an access-restricted backup directory.
 4. Stops the service and creates a SQLite `.backup` snapshot, including committed WAL data, then checks snapshot integrity.
 5. Atomically replaces the binary and starts the service.
-6. Checks active service status and prints version/recent logs.
+6. Requires an active systemd MainPID running the installed executable with a
+   listening TCP socket on two successive checks (up to 180, one second apart).
+   The standard service runs Discover directly, not through a wrapper.
+   After readiness, version/status/journal display errors only warn.
 
 Download, checksum and config failures leave the running binary alone. Failures after stopping
-attempt to restart the prior service; failures after swapping attempt to restore
+attempt to restart the prior service; failures between swapping and readiness attempt to restore
 the previous binary first. **No database is ever restored automatically.** Backups
 and failed snapshots are retained under `/var/backups/discover/`; copy important backups off-host.
 Custom `BACKUP_ROOT` paths must have root-owned directories and ancestors without
@@ -314,7 +319,9 @@ snapshot writes; the updater does not repair untrusted ownership/permissions.
 Repeated/trailing separators are normalized. The default remains unchanged.
 New backup parents are created root-owned with traversal-only access for other
 users (0711), so the service account can check retained candidates without listing
-snapshots. Existing ancestor permissions are never widened automatically.
+snapshots. Existing permissions, including the backup root itself, are preserved.
+If the service cannot traverse the path, deployment stops before downtime.
+Use a dedicated trusted backup path rather than opening a private directory.
 Build outputs that are symlinks or have multiple hard links are rejected rather
 than followed. Installation and binary recovery use unique service-user temporary
 files, not predictable recovery paths. Resolve any rejected local alias deliberately;
@@ -343,7 +350,7 @@ git clone https://github.com/luxzg/discover.git ~/discover-deployer
 cd ~/discover-deployer
 git log -1
 # Review scripts/deploy.sh before granting it root privileges.
-sudo bash ./scripts/deploy.sh --release v2.53
+sudo bash ./scripts/deploy.sh --release v2.54
 ```
 
 If you changed config keys in a new release, review and update `config.json` before starting the service.

@@ -35,7 +35,13 @@ type searxEntry struct {
 	Pubdate       string   `json:"pubdate"`
 }
 
-func (s *Service) fetchTopic(ctx context.Context, q string) ([]searxEntry, error) {
+type searchWarnings struct {
+	pages     int
+	recovered int
+}
+
+func (s *Service) fetchTopic(ctx context.Context, q string) ([]searxEntry, searchWarnings, error) {
+	var warnings searchWarnings
 	type instance struct {
 		base  string
 		index int
@@ -61,23 +67,25 @@ func (s *Service) fetchTopic(ctx context.Context, q string) ([]searxEntry, error
 			failures.add(Failure{Stage: "fetch", Code: "instance_cooldown", Instance: instance.index})
 			continue
 		}
-		results, retryAfter, err := s.fetchHarvestFromInstance(ctx, base, q)
+		results, retryAfter, err := s.fetchHarvestFromInstance(ctx, base, q, &warnings)
 		mergeEntries(&out, seen, results)
 		failures.merge(err, 0, instance.index)
 		if retryAfter > 0 {
 			s.setBlocked(base, retryAfter)
 		}
 		if err == nil {
-			return out, failures.err()
+			warnings.recovered = failures.Total
+			return out, warnings, nil
 		}
 	}
-	return out, failures.err()
+	return out, warnings, failures.err()
 }
 
-func (s *Service) fetchHarvestFromInstance(ctx context.Context, base, q string) ([]searxEntry, time.Duration, error) {
+func (s *Service) fetchHarvestFromInstance(ctx context.Context, base, q string, warnings *searchWarnings) ([]searxEntry, time.Duration, error) {
 	out := make([]searxEntry, 0, 128)
 	seen := make(map[string]int, 256)
 	failures := &PartialRunError{}
+	cleanPages := 0
 	// This is deliberately a fixed eight-request harvest, not crawl-until-empty.
 	for _, category := range []string{"news", "general"} {
 		for _, timeRange := range []string{"day", "week"} {
@@ -88,6 +96,15 @@ func (s *Service) fetchHarvestFromInstance(ctx context.Context, base, q string) 
 				}
 				results, retryAfter, err := s.fetchFromInstance(ctx, base, q, category, timeRange, page)
 				mergeEntries(&out, seen, results)
+				// A responding instance can return useful pages despite a suspended
+				// provider. Do not retry the whole matrix for a provider warning.
+				if f, ok := err.(Failure); ok && strings.HasPrefix(f.Code, "engine_errors_") {
+					warnings.pages++
+					continue
+				}
+				if err == nil {
+					cleanPages++
+				}
 				if err != nil {
 					code := errorCode(err)
 					if f, ok := err.(Failure); ok {
@@ -100,6 +117,9 @@ func (s *Service) fetchHarvestFromInstance(ctx context.Context, base, q string) 
 				}
 			}
 		}
+	}
+	if cleanPages == 0 && len(out) == 0 && failures.Total == 0 {
+		failures.add(Failure{Stage: "fetch", Code: "all_pages_degraded_empty"})
 	}
 	return out, 0, failures.err()
 }
@@ -211,13 +231,13 @@ func (s *Service) fetchSearchResponse(ctx context.Context, base, q, category, ti
 	if len(parsed.Error) > 0 && string(parsed.Error) != "null" && string(parsed.Error) != `""` {
 		return parsed, 0, Failure{Stage: "fetch", Code: "search_error"}
 	}
-	if len(parsed.UnresponsiveEngines) > 0 {
-		// Remote engine names/messages can contain arbitrary data. Only emit a count.
-		return parsed, 0, Failure{Stage: "fetch", Code: fmt.Sprintf("engine_errors_%d", len(parsed.UnresponsiveEngines))}
-	}
 	if parsed.Results == nil {
 		// Null/missing results is not the same contract as a successful empty array.
 		return fail("missing_results", nil)
+	}
+	if len(parsed.UnresponsiveEngines) > 0 {
+		// Remote engine names/messages can contain arbitrary data. Only emit a count.
+		return parsed, 0, Failure{Stage: "fetch", Code: fmt.Sprintf("engine_errors_%d", len(parsed.UnresponsiveEngines))}
 	}
 	return parsed, 0, nil
 }

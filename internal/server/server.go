@@ -723,7 +723,8 @@ func (a *API) withJSON(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		if strings.HasPrefix(r.URL.Path, "/admin/api/") && r.URL.Path != "/admin/api/logout" && a.guard.AllowRemote(r.RemoteAddr) {
+		poll := r.URL.Path == "/admin/api/status" || (r.Method == http.MethodGet && r.URL.Path == "/admin/api/dedupe/jobs")
+		if !poll && strings.HasPrefix(r.URL.Path, "/admin/api/") && r.URL.Path != "/admin/api/logout" && r.URL.Path != "/admin/api/login" && a.guard.AllowRemote(r.RemoteAddr) {
 			if c, err := r.Cookie(auth.SessionCookieName); err == nil && a.guard.ValidateSession(c.Value, r.RemoteAddr) {
 				a.renewCookie(w, c.Name, c.Value, 24*time.Hour)
 			}

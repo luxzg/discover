@@ -13,11 +13,12 @@ Discover is a single-binary Go application that builds a personal, Discover-like
 
 ## Current Status
 
-**2026-12-05:** v2.53 adds tagged Linux binary releases and a backed-up updater
-that does not require Go or a Git checkout on the server. The operator
-confirmed v2.51 was live and grouped several sources into the first story card.
-The longer Grouped field trial remains open; this maintenance release does not
-change its matching rules. The closed November audit is in `REMEDIATION.md`.
+**2026-12-13:** v2.54 maintenance updates the Go dependency, login limits,
+background polling, search warnings, date validation, archive consistency and
+deployment readiness. See [maintenance checks](MAINTENANCE.md) and
+[release instructions](INSTALL.md). The last operator-confirmed release is
+v2.53 via the backed-up binary updater. The Grouped field trial remains open;
+no matching rules changed. The closed November audit is in `REMEDIATION.md`.
 
 This is a single-reader/shared-feed service, not a multi-user tenant system.
 Feed and Admin credentials separate privileges, not personal libraries; actions
@@ -65,7 +66,7 @@ and rules affect the shared database. Automatic domain learning is not enabled.
 - State model: `unread`, `seen`, `useful`, `hidden`, `read`
 - Batch behavior: current batch can be marked `seen` when fetching next
 - Optional auto-hide for low-score unread items via `auto_hide_below_score`
-- Retention culling for old low-value unread items
+- Retention culling for old low-value items outside the reversible age archive
 
 ## Install
 
@@ -142,13 +143,13 @@ If you run Discover via `systemd`, use this update flow:
 git status --short
 git pull --ff-only
 # Review local scripts/deploy.sh before it is sent to the server with sudo.
-./scripts/run_remote_update.sh --release v2.53
+./scripts/run_remote_update.sh --release v2.54
 ```
 
 Or pass host/user as arguments:
 
 ```bash
-./scripts/run_remote_update.sh --release v2.53 -ip 10.10.10.10 -user myusername
+./scripts/run_remote_update.sh --release v2.54 -ip 10.10.10.10 -user myusername
 ```
 
 For remote/server-side and manual fallback options, see `INSTALL.md` section `7`.

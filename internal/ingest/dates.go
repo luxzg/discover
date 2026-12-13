@@ -108,11 +108,7 @@ func unambiguousPublication(dates []time.Time) time.Time {
 }
 
 func metadataDate(raw string) time.Time {
-	d := parsePublished(raw, "")
-	if d.Year() < 2000 || d.After(time.Now().Add(24*time.Hour)) {
-		return time.Time{}
-	}
-	return d
+	return parsePublished(raw, "")
 }
 
 func jsonLDPublications(v any, depth int) []time.Time {

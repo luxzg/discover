@@ -29,7 +29,7 @@ func TestHarvestMatrixAndEmptySuccess(t *testing.T) {
 	}))
 	defer ts.Close()
 	s := New(config.Config{SearxngInstances: []string{ts.URL + "?category_images=1&count=100"}}, nil)
-	results, err := s.fetchTopic(context.Background(), "intel+gpu")
+	results, _, err := s.fetchTopic(context.Background(), "intel+gpu")
 	if err != nil || len(results) != 0 || len(seen) != 8 {
 		t.Fatalf("%d %d %v", len(results), len(seen), err)
 	}
@@ -63,8 +63,11 @@ func TestSearchPacingAcrossTopicsAndFailover(t *testing.T) {
 		}
 		return nil
 	}
-	_, _ = s.fetchTopic(context.Background(), "one")
-	_, _ = s.fetchTopic(context.Background(), "two")
+	_, w, err := s.fetchTopic(context.Background(), "one")
+	if err != nil || w.recovered != 1 {
+		t.Fatalf("recovered failover: %+v %v", w, err)
+	}
+	_, _, _ = s.fetchTopic(context.Background(), "two")
 	if requests != 24 || pauses != requests-1 {
 		t.Fatalf("requests=%d pauses=%d", requests, pauses)
 	}
@@ -78,7 +81,7 @@ func TestSearchPacingCancellation(t *testing.T) {
 	s.searchStarted = true
 	ctx, cancel := context.WithCancel(context.Background())
 	s.searchWait = func(ctx context.Context, d time.Duration) error { cancel(); return ctx.Err() }
-	_, err := s.fetchTopic(ctx, "one")
+	_, _, err := s.fetchTopic(ctx, "one")
 	if !errors.Is(err, context.Canceled) || requests != 0 {
 		t.Fatalf("%v requests=%d", err, requests)
 	}
@@ -144,7 +147,7 @@ func TestPartialAndMalformedResults(t *testing.T) {
 	}))
 	defer ts.Close()
 	s := New(config.Config{SearxngInstances: []string{ts.URL}}, nil)
-	results, err := s.fetchTopic(context.Background(), "topic")
+	results, _, err := s.fetchTopic(context.Background(), "topic")
 	if err == nil || len(results) != 1 {
 		t.Fatalf("partial results: %v %v", results, err)
 	}
@@ -154,6 +157,11 @@ func TestPartialAndMalformedResults(t *testing.T) {
 }
 
 func TestMergeAndPublished(t *testing.T) {
+	for _, bad := range []string{"1999-12-31", "2999-01-01"} {
+		if !parsePublished(bad, "").IsZero() || parsePublished(bad, "2020-01-01").Year() != 2020 {
+			t.Fatal("publication bounds", bad)
+		}
+	}
 	out := []searxEntry{}
 	seen := map[string]int{}
 	mergeEntries(&out, seen, []searxEntry{{URL: "https://example.com/a", Title: "Story", Engines: []string{"one"}}})
@@ -170,6 +178,29 @@ func TestMergeAndPublished(t *testing.T) {
 	}
 	if got := parsePublished("bad", "2026-09-10"); got.IsZero() {
 		t.Fatal("no fallback")
+	}
+}
+
+func TestEngineWarningsAndFailover(t *testing.T) {
+	for _, tc := range []struct {
+		results      string
+		wantRequests int
+		wantErr      bool
+	}{
+		{`[{"url":"https://example.com/a","title":"Story"}]`, 8, false},
+		{"[]", 16, true}, {"null", 16, true},
+	} {
+		count := 0
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			count++
+			fmt.Fprintf(w, `{"results":%s,"unresponsive_engines":[["provider","error"]]}`, tc.results)
+		}))
+		s := New(config.Config{SearxngInstances: []string{ts.URL, ts.URL}}, nil)
+		out, w, err := s.fetchTopic(t.Context(), "private")
+		ts.Close()
+		if count != tc.wantRequests || (err != nil) != tc.wantErr || (!tc.wantErr && (len(out) != 1 || w.pages != 8)) || (tc.results == "null" && w.pages != 0) {
+			t.Fatalf("%s: requests=%d warnings=%+v err=%v", tc.results, count, w, err)
+		}
 	}
 }
 

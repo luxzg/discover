@@ -232,6 +232,9 @@ func (s *Store) upsertArticle(ctx context.Context, in UpsertArticleInput) error 
 	if in.IngestedAt.IsZero() {
 		in.IngestedAt = time.Now().UTC()
 	}
+	if in.PublishedAt.UTC().Year() < 2000 || in.PublishedAt.After(time.Now().Add(24*time.Hour)) {
+		in.PublishedAt = time.Time{}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -244,7 +247,7 @@ func (s *Store) upsertArticle(ctx context.Context, in UpsertArticleInput) error 
 	var a scoredRow
 	firstSeen := in.IngestedAt
 	var firstRaw, pubRaw any
-	err = tx.QueryRowContext(ctx, `SELECT id,title,content,source_domain,url,score,score_base,COALESCE(first_seen_at,created_at),published_at FROM articles WHERE url_hash=?`, in.URLHash).Scan(&a.id, &a.title, &a.content, &a.domain, &a.url, &a.score, &a.base, &firstRaw, &pubRaw)
+	err = tx.QueryRowContext(ctx, `SELECT id,title,content,source_domain,url,score,score_base,COALESCE(first_seen_at,created_at),CASE WHEN `+validPublication+` THEN published_at END FROM articles WHERE url_hash=?`, in.URLHash).Scan(&a.id, &a.title, &a.content, &a.domain, &a.url, &a.score, &a.base, &firstRaw, &pubRaw)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -262,7 +265,7 @@ func (s *Store) upsertArticle(ctx context.Context, in UpsertArticleInput) error 
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE articles SET title=CASE WHEN status='unread' OR hidden_reason='duplicate' THEN ? ELSE title END,content=CASE WHEN ?<>'' THEN ? ELSE content END,
    thumbnail_url=CASE WHEN thumbnail_url='' AND ?<>'' THEN ? ELSE thumbnail_url END,
-   published_at=CASE WHEN ? IS NOT NULL AND (published_at IS NULL OR julianday(?)<julianday(published_at)) THEN ? ELSE published_at END,ingested_at=?,story_key=CASE WHEN status='unread' OR hidden_reason='duplicate' THEN ? ELSE story_key END,
+   published_at=CASE WHEN ? IS NOT NULL AND ((`+validPublication+`) IS NOT TRUE OR julianday(?)<julianday(published_at)) THEN ? ELSE published_at END,ingested_at=?,story_key=CASE WHEN status='unread' OR hidden_reason='duplicate' THEN ? ELSE story_key END,
    hit_count=hit_count+1,engine_count=MAX(engine_count,?),searx_score=MAX(searx_score,?),updated_at=CURRENT_TIMESTAMP WHERE id=?`,
 			in.Title, in.Content, in.Content, in.ThumbnailURL, in.ThumbnailURL, dbTimestamp(in.PublishedAt), dbTimestamp(in.PublishedAt), dbTimestamp(in.PublishedAt), dbTimestamp(in.IngestedAt), dedupeTitleKey(in.Title, s.keyChars), in.Engines, in.SearxScore, a.id)
 	} else {

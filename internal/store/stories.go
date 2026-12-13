@@ -370,7 +370,7 @@ const feedRankingSQL = ageCTE + `, eligible AS (
 
 const feedSelectionSQL = feedRankingSQL + `, selected AS (SELECT * FROM ranked WHERE rank=1 ORDER BY feed_rank DESC,age_date DESC,id DESC LIMIT ?)
  SELECT a.id,a.url,a.normalized_url,a.url_hash,a.title,a.content,a.thumbnail_url,a.source_domain,
- COALESCE(a.published_at,strftime('%Y-%m-%dT%H:%M:%fZ',s.story_published)),a.ingested_at,a.status,a.score,a.hit_count,a.engine_count,a.searx_score,a.story_key,
+ CASE WHEN ` + validPublication + ` THEN a.published_at ELSE strftime('%Y-%m-%dT%H:%M:%fZ',s.story_published) END,a.ingested_at,a.status,a.score,a.hit_count,a.engine_count,a.searx_score,a.story_key,
  strftime('%Y-%m-%dT%H:%M:%fZ',s.story_first_seen),s.feed_rank
  FROM selected s JOIN articles a ON a.id=s.id ORDER BY s.feed_rank DESC,s.age_date DESC,s.id DESC`
 
@@ -389,7 +389,7 @@ const groupedFeedSQL = eventMembersSQL + `, leads AS (
 )
  SELECT a.id,a.url,a.normalized_url,a.url_hash,a.title,CASE WHEN m.member=1 THEN a.content ELSE '' END,
  CASE WHEN m.member=1 THEN a.thumbnail_url ELSE '' END,a.source_domain,
- COALESCE(a.published_at,strftime('%Y-%m-%dT%H:%M:%fZ',m.story_published)),a.ingested_at,a.status,a.score,a.hit_count,a.engine_count,a.searx_score,a.story_key,
+ CASE WHEN ` + validPublication + ` THEN a.published_at ELSE strftime('%Y-%m-%dT%H:%M:%fZ',m.story_published) END,a.ingested_at,a.status,a.score,a.hit_count,a.engine_count,a.searx_score,a.story_key,
  strftime('%Y-%m-%dT%H:%M:%fZ',m.story_first_seen),m.feed_rank,COALESCE(m.event_id,0),COALESCE(m.kind||': '||m.subject,''),m.size-1,m.member
  FROM leads l JOIN members m ON m.bucket=l.bucket AND m.member<=21 JOIN articles a ON a.id=m.id
  ORDER BY l.feed_rank DESC,l.age_date DESC,l.id DESC,m.member`
@@ -456,7 +456,7 @@ func (s *Store) fetchView(ctx context.Context, limit int, minScore float64, grou
 // Keep wanted outermost and seek by story key: the status OR otherwise led
 // SQLite to scan status rows for every requested card on the 40k fixture.
 const storySourcesSQL = `WITH wanted(slot,story_key,representative) AS (VALUES %s), sources AS (
- SELECT w.slot,a.id,a.url,a.title,a.source_domain,a.published_at,a.thumbnail_url,
+ SELECT w.slot,a.id,a.url,a.title,a.source_domain,CASE WHEN ` + validPublication + ` THEN a.published_at END AS published_at,a.thumbnail_url,
  ROW_NUMBER() OVER(PARTITION BY w.slot ORDER BY a.score DESC,a.id ASC) AS source_rank
  FROM wanted w CROSS JOIN articles a INDEXED BY idx_articles_story
  WHERE a.story_key=w.story_key AND a.id<>w.representative

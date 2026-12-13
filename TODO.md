@@ -2,6 +2,12 @@
 
 ## Continuation Order And Scope
 
+The v2.53 release updater and web UI were confirmed by the operator. After
+the v2.54 maintenance deployment, confirm login and a scheduled run (compare
+provider warning pages with actual failures). Then inventory obsolete server
+build files with the operator before any cleanup. See INSTALL.md section 7.3;
+keep the live directory, data, config, TLS and snapshots intact.
+
 First reconcile the live deployment/field feedback with README's Current Status;
 the completed November audit is not an implementation backlog. After that, the
 owner's product priority remains fresh/relevant stories with less stale/repetitive

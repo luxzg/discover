@@ -195,7 +195,7 @@ func exactAnchor(ctx context.Context, tx *sql.Tx, claim eventClaim, t int64) (in
 func indexStoredEvent(ctx context.Context, tx *sql.Tx, id int64) error {
 	var title string
 	var stamp any
-	if err := tx.QueryRowContext(ctx, `SELECT title,COALESCE(published_at,first_seen_at,created_at) FROM articles WHERE id=?`, id).Scan(&title, &stamp); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT title,COALESCE(CASE WHEN `+validPublication+` THEN published_at END,first_seen_at,created_at) FROM articles WHERE id=?`, id).Scan(&title, &stamp); err != nil {
 		return err
 	}
 	return indexEvent(ctx, tx, id, title, parseDBTime(stamp))
@@ -250,8 +250,8 @@ func (s *Store) prepareEvents(ctx context.Context) error {
 }
 
 func indexEventBatch(ctx context.Context, tx *sql.Tx, after int64) (int64, bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id,title,COALESCE(published_at,first_seen_at,created_at) FROM articles
- WHERE id>? AND (status='unread' OR hidden_reason='duplicate') AND julianday(COALESCE(published_at,first_seen_at,created_at))>=julianday('now','-45 days')
+	rows, err := tx.QueryContext(ctx, `SELECT id,title,COALESCE(CASE WHEN `+validPublication+` THEN published_at END,first_seen_at,created_at) AS event_stamp FROM articles
+ WHERE id>? AND (status='unread' OR hidden_reason='duplicate') AND julianday(event_stamp)>=julianday('now','-45 days')
  ORDER BY id LIMIT 256`, after)
 	if err != nil {
 		return 0, false, err

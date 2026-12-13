@@ -3,7 +3,7 @@ module discover
 go 1.26.8
 
 require (
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	modernc.org/sqlite v1.64.0
 )
 

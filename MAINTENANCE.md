@@ -163,6 +163,21 @@ including upstream SQLite engine vulnerabilities or local application logic flaw
 
 ## Dated Review Results
 
+### 2026-12-13 - v2.54 pre-release verification
+
+- Go 1.27.5, x/net v0.64.0, unchanged Go minimum and SQLite driver.
+  Shared govulncheck v1.10.0 (DB 2026-12-11 21:51 UTC) reported no source
+  findings. Both npm audits including dev dependencies reported zero.
+- Race-enabled checks passed after moving the event test timeline out of the
+  future, keeping its original intervals. Synthetic 40k-row check: feed 342 ms,
+  archive 136 ms, Hide Domain 181 ms on this workstation, not a server benchmark.
+  Shared Playwright 1.64.1 with Chromium 156.0.8078.4 passed 18 desktop/mobile
+  cases in each of development and production. Deployment tests use doubles;
+  check actual listener, authenticated feed and scheduled ingest on the host.
+- Before publishing, verify both committed release assets separately using
+  `./scripts/security-check.sh --release v2.54`. A source scan alone is not
+  evidence about an existing binary.
+
 ### 2026-12-13 16:29 CET - Targeted v2.53 Security Review
 
 - Shared Go 1.27.5 and matched govulncheck v1.10.0, advisory DB 2026-12-11

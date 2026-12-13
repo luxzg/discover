@@ -85,7 +85,7 @@ func TestRollingCookieAndAdminBoundary(t *testing.T) {
 		path   string
 		cookie *http.Cookie
 		ttl    time.Duration
-	}{{"/api/feed", user, 90 * 24 * time.Hour}, {"/admin/api/status", admin, 24 * time.Hour}} {
+	}{{"/api/feed", user, 90 * 24 * time.Hour}, {"/admin/api/topics", admin, 24 * time.Hour}} {
 		w := request(h, "GET", tc.path, "", tc.cookie, "")
 		if w.Code != 200 {
 			t.Fatal(w.Body)
@@ -96,6 +96,12 @@ func TestRollingCookieAndAdminBoundary(t *testing.T) {
 		}
 		if w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatal("missing cache policy")
+		}
+	}
+	for _, path := range []string{"/admin/api/status", "/admin/api/dedupe/jobs"} {
+		w := request(h, "GET", path, "", admin, "")
+		if w.Code != 200 || len(w.Result().Cookies()) != 0 {
+			t.Fatalf("poll %s: %d or renewed session", path, w.Code)
 		}
 	}
 	r := httptest.NewRequest("GET", "/admin/api/status", nil)

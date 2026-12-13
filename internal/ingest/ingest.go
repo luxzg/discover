@@ -23,8 +23,7 @@ type ingestStore interface {
 	CullOldUnread(context.Context, int, float64) (int64, error)
 	ListMetadataCandidates(context.Context, float64, float64, int, int) ([]store.MetadataCandidate, error)
 	RecordMetadata(context.Context, int64, string, time.Time) (bool, bool, error)
-	FeedAgeLimit(context.Context) (int, error)
-	ArchiveOldUnread(context.Context, int, bool) (store.ArchiveStats, error)
+	ApplySavedArchive(context.Context) (store.ArchiveStats, error)
 }
 
 type Service struct {
@@ -89,6 +88,7 @@ func (s *Service) Run(ctx context.Context) error {
 	s.logf("ingest: started with %d topic(s)", len(topics))
 	ingestedAt := time.Now().UTC()
 	totalEntries, failedTopics := 0, 0
+	var warnings searchWarnings
 	for i, topic := range topics {
 		if ctx.Err() != nil {
 			failures.add(dbFailure("context", ctx.Err()))
@@ -109,7 +109,9 @@ func (s *Service) Run(ctx context.Context) error {
 		}
 		topicStart := time.Now()
 		pausedBefore := s.searchPaused
-		entries, err := s.fetchTopic(ctx, topic.Query)
+		entries, w, err := s.fetchTopic(ctx, topic.Query)
+		warnings.pages += w.pages
+		warnings.recovered += w.recovered
 		if err != nil {
 			failedTopics++
 			failures.merge(err, topic.ID, 0)
@@ -140,7 +142,7 @@ func (s *Service) Run(ctx context.Context) error {
 				failures.add(f)
 			}
 		}
-		s.logf("ingest: topic done (%d/%d) topic_id=%d query=%q results=%d took=%s paused=%s", i+1, len(topics), topic.ID, topic.Query, len(entries), (time.Since(topicStart) - (s.searchPaused - pausedBefore)).Round(time.Millisecond), (s.searchPaused - pausedBefore).Round(time.Millisecond))
+		s.logf("ingest: topic done (%d/%d) topic_id=%d results=%d engine_warning_pages=%d recovered=%d took=%s paused=%s", i+1, len(topics), topic.ID, len(entries), w.pages, w.recovered, (time.Since(topicStart) - (s.searchPaused - pausedBefore)).Round(time.Millisecond), (s.searchPaused - pausedBefore).Round(time.Millisecond))
 	}
 	if s.cfg.AutoHideBelowScore > -100 {
 		hidden, err := s.store.HideUnreadBelowScore(ctx, s.cfg.AutoHideBelowScore)
@@ -164,16 +166,11 @@ func (s *Service) Run(ctx context.Context) error {
 			s.logf("ingest: publication date refresh filled %d article(s) from %d shared metadata fetch(es)", dates, scanned)
 		}
 	}
-	days, ageErr := s.store.FeedAgeLimit(ctx)
-	if ageErr == nil {
-		var stats store.ArchiveStats
-		stats, ageErr = s.store.ArchiveOldUnread(ctx, days, false)
-		if ageErr == nil && (stats.Archived > 0 || stats.Restored > 0) {
-			s.logf("ingest: age archive archived=%d restored=%d limit_days=%d", stats.Archived, stats.Restored, days)
-		}
-	}
+	archive, ageErr := s.store.ApplySavedArchive(ctx)
 	if ageErr != nil {
 		failures.add(dbFailure("age_archive", ageErr))
+	} else if archive.Archived > 0 || archive.Restored > 0 {
+		s.logf("ingest: age archive archived=%d restored=%d limit_days=%d", archive.Archived, archive.Restored, archive.Days)
 	}
 	deleted, err := s.store.CullOldUnread(ctx, s.cfg.CullUnreadDays, s.cfg.CullMaxScore)
 	if err != nil {
@@ -181,7 +178,7 @@ func (s *Service) Run(ctx context.Context) error {
 	} else if deleted > 0 {
 		s.logf("cull: deleted %d old unread low-score articles", deleted)
 	}
-	s.logf("ingest: finished in %s (topics=%d, fetched_entries=%d, failed_topics=%d, failures=%d)", time.Since(runStart).Round(time.Millisecond), len(topics), totalEntries, failedTopics, failures.Total)
+	s.logf("ingest: finished in %s (topics=%d, fetched_entries=%d, failed_topics=%d, failures=%d, engine_warning_pages=%d, recovered=%d)", time.Since(runStart).Round(time.Millisecond), len(topics), totalEntries, failedTopics, failures.Total, warnings.pages, warnings.recovered)
 	return finish()
 }
 
