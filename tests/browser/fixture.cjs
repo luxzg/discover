@@ -35,7 +35,8 @@ async function startFixture() {
   const upstream = createServer((req, res) => {
     requests.push(new URL(req.url, 'http://fixture'));
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ results, unresponsive_engines: [] }));
+    // A provider warning with usable results must not turn the seed into a failure.
+    res.end(JSON.stringify({ results, unresponsive_engines: requests.length === 1 ? [['fixture-b','timeout']] : [] }));
   });
   let child, stopping;
   let logs = '';

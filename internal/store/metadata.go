@@ -17,14 +17,20 @@ func (s *Store) ListMetadataCandidates(ctx context.Context, thumbScore, feedScor
 	if err != nil {
 		return nil, err
 	}
+	// Give untried stories the first chance at both budgets. Within each
+	// tier target the reader's feed order, not accumulated raw score alone.
+	const priority = ` ORDER BY tried,feed_rank DESC,age_date DESC,id DESC LIMIT ?`
 	rows, err := s.db.QueryContext(ctx, ageCTE+`, eligible AS (
- SELECT *, (`+validPublication+`) IS NOT TRUE AS missing_date FROM aged WHERE status='unread' AND archived_at IS NULL AND (?=0 OR age_date>=julianday('now')-?)
+ SELECT id,url,score,age_date,metadata_checked_at IS NOT NULL AS tried,`+freshnessRank+` AS feed_rank,
+ COALESCE(thumbnail_url,'')='' AS missing_image,(`+validPublication+`) IS NOT TRUE AS missing_date
+ FROM aged WHERE status='unread' AND archived_at IS NULL AND (?=0 OR age_date>=julianday('now')-?)
  AND (metadata_checked_at IS NULL OR julianday(metadata_checked_at)<julianday('now','-1 day'))
 ), candidates AS (
- SELECT id FROM (SELECT id FROM eligible WHERE score>=? AND COALESCE(thumbnail_url,'')='' ORDER BY score DESC,id LIMIT ?)
- UNION SELECT id FROM (SELECT id FROM eligible WHERE score>=? AND missing_date ORDER BY score DESC,id LIMIT ?)
-) SELECT e.id,e.url,COALESCE(e.thumbnail_url,'')='',e.missing_date
- FROM eligible e JOIN candidates c ON c.id=e.id ORDER BY e.score DESC,e.id`, days, days, thumbScore, thumbLimit, feedScore, dateLimit)
+ SELECT id FROM (SELECT id FROM eligible WHERE score>=? AND missing_image`+priority+`)
+ UNION SELECT id FROM (SELECT id FROM eligible WHERE score>=? AND missing_date`+priority+`)
+) SELECT e.id,e.url,e.missing_image,e.missing_date
+ FROM eligible e JOIN candidates c ON c.id=e.id ORDER BY e.tried,e.feed_rank DESC,e.age_date DESC,e.id DESC`,
+		s.decayDays, s.decayDays, days, days, thumbScore, thumbLimit, feedScore, dateLimit)
 	if err != nil {
 		return nil, err
 	}

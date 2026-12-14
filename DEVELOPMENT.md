@@ -99,7 +99,7 @@ tagged installer and all public assets into a disposable directory, compares
 them with the release build, and exercises both native first install and
 staged update.
 
-Before publishing, run `./scripts/security-check.sh --release v2.54` with
+Before publishing, run `./scripts/security-check.sh --release v2.55` with
 the intended tag to check the exact local amd64 and arm64 files. Check the
 printed commit and review any findings before publication. This is separate
 from the source/npm audit and `--binary` (which scans only `./discover`).
@@ -355,8 +355,19 @@ unchanged. Admin archive applies its limit and marks in one transaction.
 
 Metadata fetches share one secure HTTP request for date and image extraction;
 date-only candidates include already illustrated cards. Per-batch candidate caps
-and a persisted one-day retry delay bound work. Publisher JSON-LD/meta parsing
+and a persisted one-day retry delay bound work. Never-tried rows precede
+retries within each budget, using the same freshness expression as the feed.
+The per-run HTTP transport stops further requests to a host after a 429,
+including on redirects, without bypassing the public-only transport.
+Publisher JSON-LD/meta parsing
 does not execute scripts and does not substitute `dateModified` for publication.
+
+The scheduler publishes the value snapshot `model.IngestResult` on completion
+as Admin `ingest.state.last_result`. A new run retains the previous result
+until it finishes. Publisher fetch warnings never mask interrupted work, search
+errors or failed database writes. Reader refresh endpoints return only job
+status and a coarse outcome. See `internal/ingest/outcome_test.go` for examples.
+
 Reading-by-domain merges registrable domains before filtering to at least two
 positive reads and limiting to 200 groups; source/rule identity is unchanged.
 The bundled PSL retains private hosted-site boundaries. Reports are descriptive,

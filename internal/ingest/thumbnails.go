@@ -3,6 +3,7 @@ package ingest
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -44,7 +45,28 @@ type articleMetadata struct {
 	Published time.Time
 }
 
-func (s *Service) fetchArticleMetadata(ctx context.Context, articleURL string) (articleMetadata, error) {
+var errMetadataDeferred = errors.New("publisher rate limited this batch")
+
+// Each sequential enrichment pass owns its own host set. Check every hop,
+// including redirects, without changing the underlying public-only transport.
+type metadataBatch struct {
+	transport http.RoundTripper
+	limited   map[string]bool
+}
+
+func (b *metadataBatch) RoundTrip(req *http.Request) (*http.Response, error) {
+	host := strings.TrimSuffix(strings.ToLower(req.URL.Hostname()), ".")
+	if b.limited[host] {
+		return nil, errMetadataDeferred
+	}
+	resp, err := b.transport.RoundTrip(req)
+	if err == nil && resp.StatusCode == http.StatusTooManyRequests {
+		b.limited[host] = true
+	}
+	return resp, err
+}
+
+func fetchArticleMetadata(ctx context.Context, client *http.Client, articleURL string) (articleMetadata, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSpace(articleURL), nil)
 	if err != nil {
 		return articleMetadata{}, Failure{Stage: "thumbnail_fetch", Code: "invalid_url", cause: err}
@@ -54,7 +76,7 @@ func (s *Service) fetchArticleMetadata(ctx context.Context, articleURL string) (
 	}
 	req.Header.Set("User-Agent", "discover")
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
-	resp, err := s.articleClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return articleMetadata{}, err
 	}
@@ -70,20 +92,20 @@ func (s *Service) fetchArticleMetadata(ctx context.Context, articleURL string) (
 	if len(body) > maxBody {
 		// An early complete image tag is useful, but a partial document cannot
 		// establish that publication evidence is unambiguous.
-		return articleMetadata{Thumbnail: thumbnailFromHTML(resp.Request.URL, body[:maxBody])}, Failure{Stage: "metadata_fetch", Code: "response_too_large"}
+		return articleMetadata{Thumbnail: thumbnailFromHTML(resp.Request.URL, body[:maxBody], "")}, Failure{Stage: "metadata_fetch", Code: "response_too_large"}
 	}
 	// Resolve against the final validated redirect target, not the starting URL.
-	return articleMetadata{Thumbnail: thumbnailFromHTML(resp.Request.URL, body), Published: publicationFromHTML(body)}, nil
+	return metadataFromHTML(resp.Request.URL, body), nil
 }
 
-func thumbnailFromHTML(base *url.URL, body []byte) string {
+func thumbnailFromHTML(base *url.URL, body []byte, structured string) string {
 	tokenizer := html.NewTokenizer(bytes.NewReader(body))
 	fallback := ""
 	baseSeen := false
 	for {
 		typ := tokenizer.Next()
 		if typ == html.ErrorToken {
-			return fallback
+			return firstNonEmpty(resolveThumbnailCandidate(base, structured), fallback)
 		}
 		if typ != html.StartTagToken && typ != html.SelfClosingTagToken {
 			continue
@@ -116,15 +138,19 @@ func thumbnailFromHTML(base *url.URL, body []byte) string {
 		}
 		if token.Data == "meta" {
 			prop := strings.ToLower(firstNonEmpty(attrs["property"], attrs["name"]))
-			if prop == "og:image" || prop == "twitter:image" || prop == "twitter:image:src" {
+			if prop == "og:image" || prop == "og:image:url" || prop == "og:image:secure_url" || prop == "twitter:image" || prop == "twitter:image:src" {
 				if out := resolveThumbnailCandidate(base, attrs["content"]); out != "" {
 					return out
 				}
 			}
-		} else if fallback == "" {
+		} else {
 			rels := strings.Fields(strings.ToLower(attrs["rel"]))
 			for _, rel := range rels {
-				if rel == "image_src" || (rel == "preload" && strings.EqualFold(attrs["as"], "image")) {
+				if rel == "image_src" && attrs["href"] != "" {
+					if src := resolveThumbnailCandidate(base, attrs["href"]); src != "" {
+						structured = src
+					}
+				} else if fallback == "" && rel == "preload" && strings.EqualFold(attrs["as"], "image") {
 					fallback = resolveThumbnailCandidate(base, attrs["href"])
 				}
 			}

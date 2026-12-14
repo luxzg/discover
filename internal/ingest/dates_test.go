@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,6 +19,10 @@ import (
 
 func TestPublicationMetadata(t *testing.T) {
 	for _, tc := range []struct{ html, want string }{
+		{`<meta name="parsely-pub-date" content="2026-05-01T10:00:00+0200">`, "2026-05-01T08:00:00Z"},
+		{`<meta name="DCTERMS.issued" content="2026-05-01T10:00+02:00">`, "2026-05-01T08:00:00Z"},
+		{`<script type="application/ld+json; charset=UTF-8">{"mainEntity":{"@type":["TechArticle"],"datePublished":"2026-05-02"}}</script>`, "2026-05-02T00:00:00Z"},
+		{`<meta name="DCTERMS.modified" content="2026-05-01T10:00+02:00">`, ""},
 		{`<meta property="article:published_time" content="2026-05-01T10:00:00+02:00">`, "2026-05-01T08:00:00Z"},
 		{`<script type="application/ld+json">{"@graph":[{"@type":"NewsArticle","datePublished":"2026-05-02","dateModified":"2026-09-01"}]}</script>`, "2026-05-02T00:00:00Z"},
 		{`<article><time itemprop="datePublished" datetime="2026-05-03"></time></article>`, "2026-05-03T00:00:00Z"},
@@ -29,13 +34,30 @@ func TestPublicationMetadata(t *testing.T) {
 		{`<script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2026-05-02"}</script><script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2026-05-03"}</script>`, ""},
 		{`<meta property="article:published_time" content="2026-05-01"><script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2026-05-02"}</script>`, "2026-05-01T00:00:00Z"},
 	} {
-		d := publicationFromHTML([]byte(tc.html))
+		d := metadataFromHTML(nil, []byte(tc.html)).Published
 		got := ""
 		if !d.IsZero() {
 			got = d.Format("2006-01-02T15:04:05Z07:00")
 		}
 		if got != tc.want {
 			t.Fatalf("%s: got %s want %s", tc.html, got, tc.want)
+		}
+	}
+}
+
+func TestArticleImageEvidence(t *testing.T) {
+	base, _ := url.Parse("https://publisher.test/post")
+	for _, tc := range []struct{ page, want string }{
+		{`<link rel="preload" as="image" href="logo"><script type="application/ld+json">{"@graph":[{"@type":"Organization","image":"logo"},{"@type":"NewsArticle","image":[{"@type":"ImageObject","contentUrl":"cover.jpg"}]}]}</script>`, "https://publisher.test/cover.jpg"},
+		{`<base href="https://images.test/news/"><script type="application/ld+json">{"@type":"Article","thumbnailUrl":"cover.jpg"}</script>`, "https://images.test/news/cover.jpg"},
+		{`<meta property="og:image:secure_url" content="/preferred"><script type="application/ld+json">{"@type":"Article","image":"other"}</script>`, "https://publisher.test/preferred"},
+		{`<script type="application/ld+json">[{"@type":"Article","image":"one"},{"@type":"Article","image":"two"}]</script>`, ""},
+		{`<aside><script type="application/ld+json">{"@type":"NewsArticle","image":"other"}</script></aside>`, ""},
+		{`<script type="application/ld+json">{"@type":"Article","image":"javascript:alert(1)"}</script>`, ""},
+		{`<script type="application/ld+json">{"@type":"WebSite","image":"logo","relatedLink":{"@type":"NewsArticle","image":"other"}}</script>`, ""},
+	} {
+		if got := metadataFromHTML(base, []byte(tc.page)).Thumbnail; got != tc.want {
+			t.Errorf("%s: got %q want %q", tc.page, got, tc.want)
 		}
 	}
 }
@@ -66,13 +88,15 @@ func TestSharedMetadataFetchAndPersistentCooldown(t *testing.T) {
 	defer server.Close()
 	s := New(config.Config{FeedMinScore: 1, ThumbnailRefreshMinScore: 60, ThumbnailRefreshMaxPerRun: 1, DateRefreshMaxPerRun: 1}, st)
 	s.articleClient = articleTestClient(t, server.Listener.Addr().String())
-	images, dates, scanned, err := s.refreshMissingMetadata(ctx)
-	if err != nil || images != 1 || dates != 1 || scanned != 1 || hits != 1 {
-		t.Fatal(images, dates, scanned, hits, err)
+	var report model.IngestResult
+	err = s.refreshMissingMetadata(ctx, &report)
+	if err != nil || report.ImagesFilled != 1 || report.DatesFilled != 1 || report.MetadataRequests != 1 || hits != 1 {
+		t.Fatal(report, hits, err)
 	}
-	_, _, scanned, err = s.refreshMissingMetadata(ctx)
-	if err != nil || scanned != 0 || hits != 1 {
-		t.Fatal("metadata refetched", scanned, hits, err)
+	report = model.IngestResult{}
+	err = s.refreshMissingMetadata(ctx, &report)
+	if err != nil || report.MetadataRequests != 0 || hits != 1 {
+		t.Fatal("metadata refetched", report, hits, err)
 	}
 }
 
@@ -86,7 +110,7 @@ func TestPublicationScope(t *testing.T) {
 		{"unscoped time", `<time itemprop="datePublished" datetime="2020-01-01"></time>`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := publicationFromHTML([]byte(tc.page))
+			got := metadataFromHTML(nil, []byte(tc.page)).Published
 			if tc.want == "" {
 				if !got.IsZero() {
 					t.Fatal("unexpected publication", got)
@@ -110,7 +134,7 @@ func TestMetadataBodyLimitDoesNotPublishTruncatedDates(t *testing.T) {
 			defer upstream.Close()
 			s := New(config.Config{}, nil)
 			s.articleClient = articleTestClient(t, upstream.Listener.Addr().String())
-			m, err := s.fetchArticleMetadata(t.Context(), "http://publisher.test/article")
+			m, err := fetchArticleMetadata(t.Context(), s.articleClient, "http://publisher.test/article")
 			if size > capBytes {
 				if err == nil || !m.Published.IsZero() {
 					t.Fatal("truncated page accepted", m.Published, err)

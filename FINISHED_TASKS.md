@@ -3,6 +3,13 @@
 Archive of completed (or intentionally closed) TODO items.  
 `TODO.md` should contain only active open work.
 
+## 2026-12-14 - Ingestion outcomes
+
+- Scheduled v2.54 runs confirmed that engine warnings coexist with usable
+  results. Optional publisher errors still marked whole runs incomplete.
+- v2.55 separates those warnings, clean empty topics and genuine errors in
+  Admin and logs. Field measurement and adaptive search backoff stay in TODO.
+
 ## 2026-12-13 - Server cleanup
 
 - Operator verified v2.54 feed and Admin access and cleaned obsolete server

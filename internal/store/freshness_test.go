@@ -279,6 +279,31 @@ func TestArchivePreviewRestoresRowsNotFirstPageRank(t *testing.T) {
 	}
 }
 
+func TestMetadataFirstAttemptsFollowFeedRank(t *testing.T) {
+	s := testStore(t)
+	ctx := t.Context()
+	s.ConfigureFreshness(45, 7, 36)
+	topic := addTopic(t, s, "news")
+	now := time.Now()
+	old := hitAt(t, s, "https://a.example/old", "Previous story", topic, now.Add(-28*24*time.Hour), now)
+	fresh := hitAt(t, s, "https://a.example/new", "Current story", topic, time.Time{}, now)
+	retry := hitAt(t, s, "https://a.example/retry", "Attempted story", topic, time.Time{}, now)
+	if _, err := s.db.Exec(`UPDATE articles SET score=CASE id WHEN ? THEN 100 WHEN ? THEN 65 ELSE 200 END,
+	 metadata_checked_at=CASE WHEN id=? THEN datetime('now','-2 days') END`, old, fresh, retry); err != nil {
+		t.Fatal(err)
+	}
+	for _, limits := range [][2]int{{1, 0}, {0, 1}, {1, 1}} {
+		rows, err := s.ListMetadataCandidates(ctx, 60, 1, limits[0], limits[1])
+		if err != nil || len(rows) != 1 || rows[0].ID != fresh {
+			t.Fatalf("limits %v: got %+v, %v", limits, rows, err)
+		}
+	}
+	rows, err := s.ListMetadataCandidates(ctx, 60, 1, 3, 3)
+	if err != nil || len(rows) != 3 || rows[1].ID != old || rows[2].ID != retry {
+		t.Fatal(rows, err)
+	}
+}
+
 func TestDateOnlyMetadataAndRetryCooldown(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()

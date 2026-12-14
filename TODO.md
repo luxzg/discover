@@ -2,9 +2,9 @@
 
 ## Continuation Order And Scope
 
-The operator confirmed v2.54 login and completed server build-file cleanup.
-Check the next scheduled ingestion (compare provider warning pages with actual
-failures). On future deployments check staging cleanup and snapshot rotation
+After v2.55 deployment, compare Admin outcomes and image/date fills per
+attempt across several scheduled runs. Check newly enriched cards for wrong
+dates or unrelated images. On future deployments check staging cleanup and snapshot rotation
 per INSTALL.md section 7.2. Pre-rotation snapshots require separate review.
 
 First reconcile the live deployment/field feedback with README's Current Status;
@@ -62,13 +62,10 @@ Use small capped boosts and leave exploration room for unfamiliar sources.
 Make reasons inspectable and preferences resettable. Automatic domain-focused
 search expansion is a later opt-in stage, not inferred from raw click totals.
 
-## Adaptive Search Backoff And Clearer Ingestion Outcomes
+## Adaptive Search Backoff
 
 v2.29 paces individual searches rather than just topics; v2.31 adds an explicit
-Admin sample diagnostic. For actual ingestion runs, next distinguish clean
-empty results, partial success with engine warnings, searches without any usable
-engine response, and storage/maintenance failures in summaries/Admin. Aggregate
-safe diagnostic classes without exposing upstream bodies or private queries.
+Admin sample diagnostic. v2.55 distinguishes run outcomes (see USAGE.md).
 Consider bounded category/instance backoff when HTTP 200 carries engine suspension
 or repeated all-empty failures, retaining partial results and letting healthy
 categories continue. Avoid treating a legitimate empty topic as an outage or

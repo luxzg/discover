@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"discover/internal/model"
 )
 
 type blockingRunner struct {
@@ -12,11 +14,11 @@ type blockingRunner struct {
 	exited  chan struct{}
 }
 
-func (b blockingRunner) Run(ctx context.Context) error {
+func (b blockingRunner) Run(ctx context.Context) (model.IngestResult, error) {
 	close(b.entered)
 	<-ctx.Done()
 	close(b.exited)
-	return ctx.Err()
+	return model.IngestResult{Outcome: "failed"}, ctx.Err()
 }
 func TestAsyncLifecycle(t *testing.T) {
 	b := blockingRunner{make(chan struct{}), make(chan struct{})}

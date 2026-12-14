@@ -7,10 +7,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"discover/internal/model"
 )
 
 type Runner interface {
-	Run(context.Context) error
+	Run(context.Context) (model.IngestResult, error)
 }
 
 type Scheduler struct {
@@ -41,20 +43,21 @@ func New(dailyHHMM string, intervalMinutes int, runner Runner) *Scheduler {
 }
 
 type RunState struct {
-	NextScheduledAt          *time.Time `json:"next_scheduled_at"`
-	ScheduleMode             string     `json:"schedule_mode"`
-	SearchCheckRunning       bool       `json:"search_check_running"`
-	DedupeRunning            bool       `json:"dedupe_running"`
-	SearchCheckCooldownUntil time.Time  `json:"search_check_cooldown_until"`
-	RunID                    uint64     `json:"run_id"`
-	CooldownUntil            time.Time  `json:"cooldown_until"`
-	Running                  bool       `json:"running"`
-	CurrentSource            string     `json:"current_source"`
-	StartedAt                time.Time  `json:"started_at"`
-	LastCompletedAt          time.Time  `json:"last_completed_at"`
-	LastDurationMS           int64      `json:"last_duration_ms"`
-	LastError                string     `json:"last_error"`
-	LastSource               string     `json:"last_source"`
+	NextScheduledAt          *time.Time         `json:"next_scheduled_at"`
+	ScheduleMode             string             `json:"schedule_mode"`
+	SearchCheckRunning       bool               `json:"search_check_running"`
+	DedupeRunning            bool               `json:"dedupe_running"`
+	SearchCheckCooldownUntil time.Time          `json:"search_check_cooldown_until"`
+	RunID                    uint64             `json:"run_id"`
+	CooldownUntil            time.Time          `json:"cooldown_until"`
+	Running                  bool               `json:"running"`
+	CurrentSource            string             `json:"current_source"`
+	StartedAt                time.Time          `json:"started_at"`
+	LastCompletedAt          time.Time          `json:"last_completed_at"`
+	LastDurationMS           int64              `json:"last_duration_ms"`
+	LastError                string             `json:"last_error"`
+	LastResult               model.IngestResult `json:"last_result"`
+	LastSource               string             `json:"last_source"`
 }
 
 func (s *Scheduler) Start(ctx context.Context) {
@@ -302,7 +305,7 @@ func (s *Scheduler) execute(ctx context.Context, source string) error {
 	defer s.wg.Done()
 	log.Printf("scheduler: ingestion started (source=%s)", source)
 	start := time.Now()
-	err := s.runner.Run(ctx)
+	result, err := s.runner.Run(ctx)
 
 	defer func() {
 		s.mu.Lock()
@@ -313,6 +316,7 @@ func (s *Scheduler) execute(ctx context.Context, source string) error {
 		s.state.CooldownUntil = s.state.LastCompletedAt.Add(15 * time.Second)
 		s.state.LastDurationMS = time.Since(start).Milliseconds()
 		s.state.LastSource = source
+		s.state.LastResult = result
 		if err != nil {
 			s.state.LastError = err.Error()
 		} else {
@@ -321,10 +325,10 @@ func (s *Scheduler) execute(ctx context.Context, source string) error {
 		s.mu.Unlock()
 	}()
 	if err != nil {
-		log.Printf("scheduler: ingestion finished with error (source=%s, took=%s): %v", source, time.Since(start).Round(time.Millisecond), err)
+		log.Printf("scheduler: ingestion finished with error (source=%s, took=%s, outcome=%s): %v", source, time.Since(start).Round(time.Millisecond), result.Outcome, err)
 		return err
 	}
-	log.Printf("scheduler: ingestion finished (source=%s, took=%s)", source, time.Since(start).Round(time.Millisecond))
+	log.Printf("scheduler: ingestion finished (source=%s, took=%s, outcome=%s)", source, time.Since(start).Round(time.Millisecond), result.Outcome)
 	return nil
 }
 

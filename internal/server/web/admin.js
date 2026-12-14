@@ -452,6 +452,25 @@ document.body.addEventListener('click', async (e) => {
   }
 });
 
+function formatRunResult(report, outcome) {
+  if (!outcome) return '';
+  const lines = [`Last run: ${outcome}`];
+  if (report.topics) {
+    lines.push(
+      `Search: ${report.fetched_entries} entries, ${report.failed_topics}/${report.topics} topics affected`,
+      `Empty topics: ${report.empty_topics} clean, ${report.degraded_empty_topics} with warnings on every page`,
+      `Pages with engine warnings: ${report.engine_warning_pages} | Recovered errors: ${report.recovered}`
+    );
+  }
+  if (report.metadata_requests || report.metadata_deferred) {
+    lines.push(
+      `Metadata: ${report.metadata_requests} attempts, ${report.metadata_deferred} deferred | Filled: ${report.images_filled} images, ${report.dates_filled} dates`,
+      `Publisher warnings: ${report.metadata_warnings} (403: ${report.metadata_forbidden}, 429: ${report.metadata_rate_limited})`
+    );
+  }
+  return lines.join('\n') + '\n';
+}
+
 async function refreshStatus() {
   if (!authenticated || authInFlight || statusInFlight) return;
   const generation = sessionGeneration;
@@ -464,9 +483,12 @@ async function refreshStatus() {
     const build = j.build || {};
     const ingest = j.ingest || {};
     const ingestState = ingest.state || {};
+    const report = ingestState.last_result || {};
+    const outcome = ({completed:'Completed',warnings:'Completed with warnings',partial:'Partial',failed:'Failed',skipped:'Skipped (no enabled topics)'})[report.outcome];
     lastSchedulerState = ingestState;
     if (requestedRunID && !ingestState.running && ingestState.run_id >= requestedRunID) {
-      status(ingestState.last_error ? `ingest finished with warnings: ${ingestState.last_error}` : 'manual ingest completed');
+      const label = ingestState.run_id === requestedRunID ? 'Manual ingest' : 'Latest ingest';
+      status(`${label}: ${outcome || (ingestState.last_error ? 'Failed' : 'Completed')}${ingestState.last_error ? ': ' + ingestState.last_error : ''}`);
       requestedRunID = 0;
     }
     const lastMessages = Array.isArray(ingest.last_messages) ? ingest.last_messages.filter(Boolean) : [];
@@ -490,6 +512,7 @@ async function refreshStatus() {
       `started_at: ${ingestState.started_at || '-'}\n` +
       `last_completed_at: ${ingestState.last_completed_at || '-'}\n` +
       `last_duration_ms: ${ingestState.last_duration_ms || 0}\n` +
+      formatRunResult(report, outcome) +
       `last_error: ${ingestState.last_error || '-'}\n` +
       `last_messages:\n${lastMessagesText}\n` +
       `last_message_at: ${ingest.last_message_at || '-'}`;

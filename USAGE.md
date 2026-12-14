@@ -95,7 +95,7 @@ the server state before repeating a mutation whose response was interrupted.
     - otherwise highest-score unread is kept and remaining unread duplicates are hidden
 - Automatically duplicate-hidden and score-hidden copies do not count as handled history, preventing successive dedupe runs from hiding the winner.
 - Article Status Counts includes `dedupe_hidden_total` as cumulative all-time hidden-by-dedupe count
-- Ingestion status panel includes build metadata (`version`, `commit`, `built_at`) for quick runtime verification after updates
+- Ingestion status includes build metadata (`version`, `commit`, `built_at`) and a **Last run** summary. It remains visible during the next run and resets on service restart. Use the journal for older runs.
 - Ingestion status panel now shows the last two progress messages (`last_messages`) plus `last_message_at`
 - Ingestion shows the next scheduled run in your browser's local timezone and
   the interval/daily mode. Interval timing begins at service startup; after a
@@ -272,9 +272,20 @@ uncertain submission still needs its existing status/retry flow.
   `all_pages_degraded_empty`. The Admin engine check still shows individual providers.
 - Partial results are retained. The `recovered` count records previous request
   errors or cooldowns overcome by a successful harvest on another instance.
-  Unrecovered HTTP/JSON, persistence, metadata and maintenance failures still
-  produce bounded diagnostics and an error state. Progress uses topic IDs,
-  not raw search text.
+  Progress uses topic IDs, not raw search text. Fetched entries are not a
+  count of newly inserted articles. Clean empty topics are counted separately
+  from topics where every instance returned only degraded empty pages.
+- **Completed** means no reported errors or warnings. **Completed with warnings**
+  includes provider warnings, recovered searches and optional publisher fetch
+  problems (such as HTTP 403, 429, timeout or oversized HTML). These alone do
+  not set `last_error`. Admin separates publisher warnings from search pages;
+  image and date fills may refer to the same article.
+- **Partial** means an unrecovered error such as a missed topic, database write
+  or maintenance failure, but other work could complete. **Failed** indicates
+  cancellation, inability to list topics, or no hits saved when every topic
+  failed or article writes failed. Both set `last_error`. **Skipped** means
+  there were no enabled topics. A partial or interrupted run does not undo
+  articles already saved.
 - Failure `instance` numbers refer to the one-based position in `searxng_instances`; `topic_id` maps to Admin topics. Raw upstream response bodies and URLs are not included in failure summaries.
 - Dedup is two-pass:
   - URL-based hash dedupe at ingest strips only recognized trackers/fragments, preserving identity query parameters such as `?id=123` and raw query ordering/encoding
@@ -290,14 +301,15 @@ uncertain submission still needs its existing status/retry flow.
   - inline `data:image/...` thumbnails are kept as-is
   - if an image fails to load in browser, card falls back to no-image rendering automatically
 - High-score thumbnail enrichment:
-  - during ingest, unread rows with empty thumbnails can be enriched from article metadata (`og:image`, `twitter:image`, `link rel=image_src`)
+  - during ingest, unread rows with empty thumbnails can be enriched from Open Graph and Twitter image tags, `link rel=image_src`, or a single article's JSON-LD `image` or `thumbnailUrl` (including image arrays and objects)
   - controlled by `thumbnail_refresh_min_score` and `thumbnail_refresh_max_per_run`
   - public destinations only; private/LAN/loopback/link-local addresses, unsafe redirects and environment proxy bypasses are rejected
   - metadata is parsed as HTML, including entities and relative URLs; stored original search thumbnail URLs remain unchanged by display decoding
 - Date enrichment shares the secure publisher fetch with thumbnails. An additional
   `date_refresh_max_per_run` batch (default 40, 0 disables date-only candidates)
   targets missing publication dates even if images already exist. It reads
-  Article/NewsArticle/BlogPosting JSON-LD `datePublished`, publication meta tags
+  article JSON-LD `datePublished` (including TechArticle and selected news
+  subtypes), publication meta tags such as `parsely-pub-date` and `dcterms.issued`
   and explicitly marked datePublished time elements, never dateModified.
   Page-head publication tags take precedence only when they agree. Body meta/time
   dates must belong to one unambiguous article scope; sidebar/navigation/footer,
@@ -307,8 +319,12 @@ uncertain submission still needs its existing status/retry flow.
   fill a thumbnail, but dates are never extracted from truncated HTML. Existing
   stored dates are not mass-repaired or reset by this change.
   The union makes at most thumbnail cap + date cap requests; shared candidates
-  are fetched once and either batch can fill both missing fields. Failed/empty
-  metadata attempts wait at least a day before retry. Publication extraction
+  are fetched once and either batch can fill both missing fields. Each budget
+  favors untried articles, then retries, with freshness-adjusted ranking inside
+  each tier. A backlog can postpone retries. Failed/empty attempts wait at least
+  a day before retry. After HTTP 429 the same publisher host is deferred for the
+  rest of that run, including redirects. Deferred articles do not start a new
+  retry timer. No extra lookups are made to replace deferred slots. Publication extraction
   can still fail or be inaccurate on misleading publisher markup; no full-text
   article content is stored by this enrichment.
 

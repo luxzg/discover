@@ -160,11 +160,19 @@ func (a *API) handleMarkSeen(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleFeedRefresh(w http.ResponseWriter, r *http.Request) {
+	a.requestIngest(w, r, false)
+}
+
+func (a *API) requestIngest(w http.ResponseWriter, r *http.Request, admin bool) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	state, err := a.scheduler.RequestRun()
+	job, err := a.scheduler.RequestRun()
+	var state any = job
+	if !admin {
+		state = readerRunState(job)
+	}
 	if err != nil {
 		if errors.Is(err, scheduler.ErrIngestAlreadyRunning) || errors.Is(err, scheduler.ErrIngestCooldown) || errors.Is(err, scheduler.ErrSearchCheckRunning) || errors.Is(err, scheduler.ErrDedupeRunning) {
 			respondJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "state": state})
@@ -183,7 +191,15 @@ func (a *API) handleFeedRefreshStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	s := a.scheduler.Snapshot()
 	// Readers need job state, not administrator-only upstream diagnostics.
-	respondJSON(w, http.StatusOK, map[string]any{"run_id": s.RunID, "running": s.Running, "cooldown_until": s.CooldownUntil, "failed": s.LastError != ""})
+	respondJSON(w, http.StatusOK, readerRunState(s))
+}
+
+func readerRunState(s scheduler.RunState) map[string]any {
+	state := map[string]any{"run_id": s.RunID, "running": s.Running, "cooldown_until": s.CooldownUntil, "failed": s.LastError != ""}
+	if !s.Running {
+		state["outcome"] = s.LastResult.Outcome
+	}
+	return state
 }
 
 func (a *API) handleArticleAction(w http.ResponseWriter, r *http.Request) {
@@ -411,7 +427,7 @@ func (a *API) handleAdminRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleAdminIngest(w http.ResponseWriter, r *http.Request) {
-	a.handleFeedRefresh(w, r)
+	a.requestIngest(w, r, true)
 }
 
 func (a *API) handleAdminDedupe(w http.ResponseWriter, r *http.Request) {

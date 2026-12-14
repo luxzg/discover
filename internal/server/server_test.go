@@ -20,7 +20,10 @@ import (
 
 type testRunner struct{}
 
-func (testRunner) Run(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+func (testRunner) Run(ctx context.Context) (model.IngestResult, error) {
+	<-ctx.Done()
+	return model.IngestResult{Outcome: "failed"}, ctx.Err()
+}
 
 func testAPI(t *testing.T) (*API, http.Handler, *http.Cookie, string, *http.Cookie, string) {
 	t.Helper()
@@ -63,18 +66,21 @@ func TestRefreshRequiresUserAndCSRFAndReturnsImmediately(t *testing.T) {
 		want   int
 	}{{nil, "", 401}, {admin, acsrf, 401}, {user, "", 403}, {user, csrf, 202}} {
 		w := request(h, "POST", "/api/feed/refresh", "{}", tc.cookie, tc.csrf)
+		if strings.Contains(w.Body.String(), "last_result") || strings.Contains(w.Body.String(), "last_error") {
+			t.Fatal("reader received administrator diagnostics", w.Body)
+		}
 		if w.Code != tc.want {
 			t.Fatalf("%d: %s", w.Code, w.Body)
 		}
 	}
-	if w := request(h, "POST", "/api/feed/refresh", "{}", user, csrf); w.Code != 409 {
+	if w := request(h, "POST", "/api/feed/refresh", "{}", user, csrf); w.Code != 409 || strings.Contains(w.Body.String(), "last_result") {
 		t.Fatal(w.Code)
 	}
 	if w := request(h, "GET", "/api/feed/refresh/status", "", nil, ""); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
 	w := request(h, "GET", "/api/feed/refresh/status", "", user, "")
-	if w.Code != 200 || strings.Contains(w.Body.String(), "last_error") {
+	if w.Code != 200 || strings.Contains(w.Body.String(), "last_error") || strings.Contains(w.Body.String(), "last_result") {
 		t.Fatal(w.Body)
 	}
 }

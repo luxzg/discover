@@ -163,6 +163,19 @@ including upstream SQLite engine vulnerabilities or local application logic flaw
 
 ## Dated Review Results
 
+### 2026-12-14 - v2.55 pre-release verification
+
+- Go 1.27.5: vet, race tests, script tests, JS checks, build and CLI smoke
+  passed. The source and local pre-commit binary scans with govulncheck 1.10.0
+  (DB 2026-12-11 21:51 UTC) reported no known vulnerabilities. Both npm audits
+  including development dependencies reported zero findings (Node 26.14.0,
+  npm 11.21.3).
+- Shared Playwright 1.64.1 / Chromium 156.0.8078.4: 20 desktop/mobile cases
+  passed in each of production and development, including a partial-result UI
+  fixture and a real local ingest with a simulated provider warning.
+  No live publisher or search requests. Verify the tagged binaries separately;
+  actual date/image yield needs scheduled runs after deployment.
+
 ### 2026-12-13 - v2.54 publication verification
 
 The tagged commit `5f6d116` passed the local binary scan. Both static Linux

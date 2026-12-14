@@ -381,7 +381,10 @@ nextBtn.addEventListener('click', async () => {
           state = await api('/api/feed/refresh/status');
         } while (state.running && state.run_id === accepted.state.run_id);
         count = await loadFeed();
-        statusEl.textContent = `Ingestion ${state.failed ? 'finished with warnings' : 'completed'}; loaded ${count} cards.`;
+        const outcome = ({warnings:'completed with warnings', partial:'partially completed', failed:'failed', skipped:'skipped'})[state.outcome];
+        const message = state.run_id !== accepted.state.run_id ? 'Feed refreshed' :
+          `Ingestion ${outcome || (state.failed ? 'failed' : 'completed')}`;
+        statusEl.textContent = `${message}; loaded ${count} cards.`;
       } catch (refreshErr) {
         if (refreshErr.staleSession) return;
         statusEl.textContent = `${new Date().toISOString()} ingest refresh skipped: ${refreshErr.message}`;

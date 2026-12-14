@@ -13,13 +13,12 @@ Discover is a single-binary Go application that builds a personal, Discover-like
 
 ## Current Status
 
-**2026-12-13:** v2.54 maintenance updates the Go dependency, login limits,
-background polling, search warnings, date validation, archive consistency and
-deployment readiness. See [maintenance checks](MAINTENANCE.md) and
-[release instructions](INSTALL.md). The operator confirmed v2.54 login on
-both pages and grouped coverage. Scheduled ingestion still needs checking.
-The Grouped field trial remains open;
-no matching rules changed. The closed November audit is in `REMEDIATION.md`.
+**2026-12-14:** v2.55 separates optional publisher warnings from incomplete
+ingestion and prioritizes untried, fresh articles for date/image enrichment.
+See [run outcomes](USAGE.md), [maintenance checks](MAINTENANCE.md) and
+[release instructions](INSTALL.md). The operator verified scheduled ingestion
+on v2.54. Compare v2.55 coverage after deployment; the Grouped trial remains
+open and matching rules are unchanged. The November audit is in `REMEDIATION.md`.
 
 This is a single-reader/shared-feed service, not a multi-user tenant system.
 Feed and Admin credentials separate privileges, not personal libraries; actions
@@ -144,13 +143,13 @@ If you run Discover via `systemd`, use this update flow:
 git status --short
 git pull --ff-only
 # Review local scripts/deploy.sh before it is sent to the server with sudo.
-./scripts/run_remote_update.sh --release v2.54
+./scripts/run_remote_update.sh --release v2.55
 ```
 
 Or pass host/user as arguments:
 
 ```bash
-./scripts/run_remote_update.sh --release v2.54 -ip 10.10.10.10 -user myusername
+./scripts/run_remote_update.sh --release v2.55 -ip 10.10.10.10 -user myusername
 ```
 
 For remote/server-side and manual fallback options, see `INSTALL.md` section `7`.

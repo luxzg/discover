@@ -212,7 +212,7 @@ func TestHTMLMetadata(t *testing.T) {
 		{`<meta property=og:image content="javascript:alert(1)"><meta name=twitter:image content=/good>`, "https://example.com/good"},
 		{`<meta property=og:image content=/one content=/two>`, "https://example.com/one"},
 	} {
-		if got := thumbnailFromHTML(base, []byte(tc.body)); got != tc.want {
+		if got := metadataFromHTML(base, []byte(tc.body)).Thumbnail; got != tc.want {
 			t.Fatalf("%s != %s", got, tc.want)
 		}
 	}

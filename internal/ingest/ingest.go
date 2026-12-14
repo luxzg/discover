@@ -61,38 +61,59 @@ func searchRedirect(_ *http.Request, _ []*http.Request) error {
 	return http.ErrUseLastResponse
 }
 
-func (s *Service) Run(ctx context.Context) error {
+func (s *Service) Run(ctx context.Context) (model.IngestResult, error) {
 	s.searchStarted, s.searchPaused = false, 0
 	runStart := time.Now()
 	failures := &PartialRunError{}
-	finish := func() error {
+	var result model.IngestResult
+	saved := 0
+	finish := func() (model.IngestResult, error) {
+		if ctx.Err() != nil && failures.Counts["context"] == 0 {
+			failures.add(dbFailure("context", ctx.Err()))
+		}
+		result.Failures = failures.Total
+		switch {
+		case ctx.Err() != nil || failures.Counts["list_topics"] > 0:
+			result.Outcome = "failed"
+		case result.Topics == 0:
+			result.Outcome = "skipped"
+		case failures.Total > 0 && saved == 0 && (result.FailedTopics == result.Topics || failures.Counts["upsert"] > 0):
+			result.Outcome = "failed"
+		case failures.Total > 0:
+			result.Outcome = "partial"
+		case result.MetadataWarnings > 0 || result.EngineWarningPages > 0 || result.Recovered > 0:
+			result.Outcome = "warnings"
+		default:
+			result.Outcome = "completed"
+		}
 		// One bounded batch of diagnostics per run; no raw remote/DB errors.
 		for _, f := range failures.Failures {
-			s.logf("ingest: warning stage=%s code=%s topic_id=%d article_id=%d instance=%d category=%s time_range=%s page=%d",
+			log.Printf("ingest: warning stage=%s code=%s topic_id=%d article_id=%d instance=%d category=%s time_range=%s page=%d",
 				f.Stage, f.Code, f.TopicID, f.ArticleID, f.Instance, f.Category, f.TimeRange, f.Page)
 		}
+		s.logf("ingest: finished in %s (topics=%d, fetched_entries=%d, failed_topics=%d, failures=%d, engine_warning_pages=%d, recovered=%d, empty_topics=%d, degraded_empty_topics=%d, metadata_warnings=%d, metadata_deferred=%d, outcome=%s)",
+			time.Since(runStart).Round(time.Millisecond), result.Topics, result.FetchedEntries, result.FailedTopics,
+			result.Failures, result.EngineWarningPages, result.Recovered, result.EmptyTopics, result.DegradedEmpty, result.MetadataWarnings, result.MetadataDeferred, result.Outcome)
 		if failures.Total > 0 {
 			s.logf("ingest: %v", failures)
 		}
-		return failures.err()
+		return result, failures.err()
 	}
 	topics, err := s.store.ListEnabledTopics(ctx)
 	if err != nil {
 		failures.add(dbFailure("list_topics", err))
 		return finish()
 	}
+	result.Topics = len(topics)
 	if len(topics) == 0 {
 		s.logf("ingest: no enabled topics; skipping")
-		return nil
+		return finish()
 	}
 	s.logf("ingest: started with %d topic(s)", len(topics))
 	ingestedAt := time.Now().UTC()
-	totalEntries, failedTopics := 0, 0
-	var warnings searchWarnings
 	for i, topic := range topics {
 		if ctx.Err() != nil {
-			failures.add(dbFailure("context", ctx.Err()))
-			break
+			return finish()
 		}
 		if i > 0 {
 			delay := time.Duration(s.cfg.PerQueryDelaySeconds) * time.Second
@@ -102,7 +123,6 @@ func (s *Service) Run(ctx context.Context) error {
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				failures.add(dbFailure("context", ctx.Err()))
 				return finish()
 			case <-timer.C:
 			}
@@ -110,18 +130,22 @@ func (s *Service) Run(ctx context.Context) error {
 		topicStart := time.Now()
 		pausedBefore := s.searchPaused
 		entries, w, err := s.fetchTopic(ctx, topic.Query)
-		warnings.pages += w.pages
-		warnings.recovered += w.recovered
+		result.EngineWarningPages += w.pages
+		result.Recovered += w.recovered
 		if err != nil {
-			failedTopics++
+			result.FailedTopics++
+			if w.degradedEmptyInstances > 0 && w.degradedEmptyInstances == len(s.cfg.SearxngInstances) {
+				result.DegradedEmpty++
+			}
 			failures.merge(err, topic.ID, 0)
+		} else if len(entries) == 0 && w.pages == 0 && w.recovered == 0 {
+			result.EmptyTopics++
 		}
 		// Partial fetch success is still useful, even when a later request failed.
-		totalEntries += len(entries)
+		result.FetchedEntries += len(entries)
 		for _, e := range entries {
 			if ctx.Err() != nil {
-				failures.add(dbFailure("context", ctx.Err()))
-				break
+				return finish()
 			}
 			norm, hash, domain, err := normalizeURL(e.URL)
 			if err != nil || strings.TrimSpace(e.Title) == "" {
@@ -140,9 +164,14 @@ func (s *Service) Run(ctx context.Context) error {
 				f := dbFailure("upsert", err)
 				f.TopicID = topic.ID
 				failures.add(f)
+			} else {
+				saved++
 			}
 		}
 		s.logf("ingest: topic done (%d/%d) topic_id=%d results=%d engine_warning_pages=%d recovered=%d took=%s paused=%s", i+1, len(topics), topic.ID, len(entries), w.pages, w.recovered, (time.Since(topicStart) - (s.searchPaused - pausedBefore)).Round(time.Millisecond), (s.searchPaused - pausedBefore).Round(time.Millisecond))
+	}
+	if ctx.Err() != nil {
+		return finish()
 	}
 	if s.cfg.AutoHideBelowScore > -100 {
 		hidden, err := s.store.HideUnreadBelowScore(ctx, s.cfg.AutoHideBelowScore)
@@ -159,11 +188,13 @@ func (s *Service) Run(ctx context.Context) error {
 		s.logf("ingest: title dedupe hidden %d unread article(s) (same_run=%d, historical_seen=%d)", stats.SameRunHidden+stats.HistoricalHidden, stats.SameRunHidden, stats.HistoricalHidden)
 	}
 	if s.cfg.ThumbnailRefreshMaxPerRun > 0 || s.cfg.DateRefreshMaxPerRun > 0 {
-		filled, dates, scanned, err := s.refreshMissingMetadata(ctx)
-		failures.merge(err, 0, 0)
-		if scanned > 0 {
-			s.logf("ingest: thumbnail refresh scanned %d eligible unread article(s), filled %d", scanned, filled)
-			s.logf("ingest: publication date refresh filled %d article(s) from %d shared metadata fetch(es)", dates, scanned)
+		failures.merge(s.refreshMissingMetadata(ctx, &result), 0, 0)
+		if ctx.Err() != nil {
+			return finish()
+		}
+		if result.MetadataRequests > 0 {
+			s.logf("ingest: thumbnail refresh scanned %d eligible unread article(s), filled %d", result.MetadataRequests, result.ImagesFilled)
+			s.logf("ingest: publication date refresh filled %d article(s) from %d shared metadata fetch(es)", result.DatesFilled, result.MetadataRequests)
 		}
 	}
 	archive, ageErr := s.store.ApplySavedArchive(ctx)
@@ -178,7 +209,6 @@ func (s *Service) Run(ctx context.Context) error {
 	} else if deleted > 0 {
 		s.logf("cull: deleted %d old unread low-score articles", deleted)
 	}
-	s.logf("ingest: finished in %s (topics=%d, fetched_entries=%d, failed_topics=%d, failures=%d, engine_warning_pages=%d, recovered=%d)", time.Since(runStart).Round(time.Millisecond), len(topics), totalEntries, failedTopics, failures.Total, warnings.pages, warnings.recovered)
 	return finish()
 }
 

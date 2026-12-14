@@ -36,8 +36,9 @@ type searxEntry struct {
 }
 
 type searchWarnings struct {
-	pages     int
-	recovered int
+	pages                  int
+	recovered              int
+	degradedEmptyInstances int
 }
 
 func (s *Service) fetchTopic(ctx context.Context, q string) ([]searxEntry, searchWarnings, error) {
@@ -119,6 +120,7 @@ func (s *Service) fetchHarvestFromInstance(ctx context.Context, base, q string, 
 		}
 	}
 	if cleanPages == 0 && len(out) == 0 && failures.Total == 0 {
+		warnings.degradedEmptyInstances++
 		failures.add(Failure{Stage: "fetch", Code: "all_pages_degraded_empty"})
 	}
 	return out, 0, failures.err()

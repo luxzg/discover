@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-14 16:27 CET - v2.55
+
+- Separate successful runs with publisher or engine warnings from partial and
+  failed ingestion. Show the previous result and enrichment counts in Admin;
+  keep detailed diagnostics out of reader refresh responses.
+- Use freshness ranking and favor untried articles within the existing metadata
+  budgets. Defer a rate-limited publisher for the rest of the batch.
+- Read more explicit publication formats, Open Graph image variants and
+  article JSON-LD images without extra searches or larger downloads.
+  No config, database schema or SearXNG changes.
+
 ## 2026-12-13 17:46 CET - Tooling / Deployment cleanup
 
 - After readiness, remove the unchanged staged binary and retain the two newest

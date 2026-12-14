@@ -34,9 +34,9 @@ script before running it, rather than piping a moving branch into Bash.
 Keep running commands as user `discover` in the application directory:
 
 ```bash
-curl -fsSLo install.sh https://raw.githubusercontent.com/luxzg/discover/v2.54/install.sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/luxzg/discover/v2.55/install.sh
 less install.sh
-bash install.sh v2.54
+bash install.sh v2.55
 ./discover --version
 ```
 
@@ -223,6 +223,9 @@ Useful log checks for the running service:
 # today's logs (from midnight)
 journalctl -u discover --since today --no-pager
 
+# Scheduled or manual run summaries without individual requests and pauses
+journalctl -u discover --since yesterday --no-pager --grep='ingest: (finished in|thumbnail refresh|publication date refresh|ingest incomplete)|scheduler: next ingestion'
+
 # specific date/time range
 journalctl -u discover --since "2026-02-22 00:00:00" --until "2026-02-22 23:59:59" --no-pager
 
@@ -281,13 +284,13 @@ cd ~/dev/discover
 git status --short
 git pull --ff-only
 # Review scripts/deploy.sh before granting it remote sudo privileges.
-./scripts/run_remote_update.sh --release v2.54
+./scripts/run_remote_update.sh --release v2.55
 ```
 
 Or provide values non-interactively:
 
 ```bash
-./scripts/run_remote_update.sh --release v2.54 -ip 10.10.10.10 -user myusername
+./scripts/run_remote_update.sh --release v2.55 -ip 10.10.10.10 -user myusername
 ```
 
 If arguments are not provided, the script prompts for remote host/IP and SSH
@@ -367,7 +370,7 @@ git clone https://github.com/luxzg/discover.git ~/discover-deployer
 cd ~/discover-deployer
 git log -1
 # Review scripts/deploy.sh before granting it root privileges.
-sudo bash ./scripts/deploy.sh --release v2.54
+sudo bash ./scripts/deploy.sh --release v2.55
 ```
 
 If you changed config keys in a new release, review and update `config.json` before starting the service.
@@ -378,6 +381,11 @@ config, SQLite file and any WAL/SHM sidecars, TLS files, systemd unit and recove
 snapshots; never delete the live application directory to remove Git.
 
 ### 7.4 Upgrade Checks And Recovery
+
+v2.55 requires no new config keys, schema migration or SearXNG changes. After
+the next scheduled run check **Admin > Ingestion > Last run**. Publisher-only
+warnings no longer set `last_error`; check the search, metadata and failure
+counts separately. Compare several normal runs, not repeated manual refreshes.
 
 v2.52 bundles a new SQLite engine. Use the normal backed-up update; no
 separate SQLite CLI upgrade or application schema/config change is required.

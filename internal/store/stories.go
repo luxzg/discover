@@ -357,9 +357,11 @@ func (s *Store) dedupeTransaction(ctx context.Context, at *time.Time, keyChars i
 	return stats, total, nil
 }
 
+const freshnessRank = `CASE WHEN ?>0 AND score>0 THEN score/(1+MAX(0,julianday('now')-age_date)/?) ELSE score END`
+
 const feedRankingSQL = ageCTE + `, eligible AS (
  SELECT id,event_id,status,score,story_key,story_first_seen,story_published,age_date,
- CASE WHEN ?>0 AND score>0 THEN score/(1+MAX(0,julianday('now')-age_date)/?) ELSE score END AS feed_rank
+ ` + freshnessRank + ` AS feed_rank
  FROM aged WHERE archived_at IS NULL AND (?=0 OR age_date>=julianday('now')-?)
 ), ranked AS (
  SELECT a.*,ROW_NUMBER() OVER(PARTITION BY CASE WHEN story_key='' THEN 'id:'||id ELSE story_key END ORDER BY score DESC,id ASC) AS rank

@@ -70,6 +70,30 @@ test('grouped coverage is opt-in and advancing it survives reload without consum
   await view.selectOption('standard'); await expect(page.locator('#feed')).toContainText(alternative);
 });
 
+test('Admin separates partial searches from optional publisher warnings', async ({page,app}) => {
+  await page.route('**/admin/api/status', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.ingest.state.last_error = 'ingest incomplete: 1 failure(s) (fetch=1)';
+    Object.assign(json.ingest.state.last_result, {
+      outcome:'partial', topics:3, failed_topics:1, degraded_empty_topics:1, empty_topics:1,
+      metadata_requests:10, metadata_warnings:3, metadata_forbidden:2, metadata_rate_limited:1,
+      metadata_deferred:4, images_filled:6, dates_filled:5
+    });
+    await route.fulfill({response,json});
+  });
+  await page.goto(app.url+'/admin');
+  await page.locator('#secret').fill(app.admin);
+  await page.locator('#loginBtn').click();
+  const panel = page.locator('#ingestState');
+  await expect(panel).toContainText('Last run: Partial');
+  await expect(panel).toContainText('Empty topics: 1 clean, 1 with warnings on every page');
+  await expect(panel).toContainText('10 attempts, 4 deferred | Filled: 6 images, 5 dates');
+  await expect(panel).toContainText('Publisher warnings: 3 (403: 2, 429: 1)');
+  await expect(panel).toContainText('last_error: ingest incomplete');
+  await expect.poll(() => panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('grouping diagnostics are admin-only and generated on demand', async ({page,context,app}) => {
   const path='/admin/api/grouping';
   expect((await context.request.get(app.url+path)).status()).toBe(401);
@@ -257,6 +281,11 @@ test('real embedded feed/admin assets, auth, stories and actions', async ({ page
   await page.locator('#loginBtn').click();
   await expect(page.locator('#countsPanel')).toBeVisible();
   await expect(page.locator('#ingestState')).toContainText(version);
+  await expect(page.locator('#ingestState')).toContainText('Last run: Completed with warnings');
+  await expect(page.locator('#ingestState')).toContainText('last_error: -');
+  await expect(page.locator('#ingestState')).toContainText('Search: 14 entries, 0/1 topics affected');
+  await expect(page.locator('#ingestState')).toContainText('Pages with engine warnings: 1');
+  await expect(page.locator('#ingestState')).not.toContainText('Publisher warnings:');
   await expect(page.locator('#nextScheduled')).toContainText('Next scheduled ingestion:');
   await expect(page.locator('#engineCheckState')).toContainText('Not checked');
   const countsBeforeCheck = await page.locator('#counts').textContent();
